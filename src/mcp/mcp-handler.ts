@@ -8,7 +8,7 @@ import type { ConfigStore } from "../config/store.js";
 import type { ActivityEntry, StateDb } from "../db/state-db.js";
 import type { CommandRunner } from "../tools/command-runner.js";
 import { editFileTool, readFileTool, writeFileTool, type ToolResultBlock } from "../tools/file-tools.js";
-import { executeMcpRouter, type McpRouterArgs } from "../tools/mcp-router.js";
+import { executeMcpRouterWithStatus, type McpRouterArgs } from "../tools/mcp-router.js";
 import { buildInstructions } from "./instructions.js";
 import { sanitizeGeminiSchema } from "./schema-sanitizer.js";
 
@@ -152,28 +152,37 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
     sessionId: string,
     name: string,
     rawArgs: Record<string, unknown>,
-  ): Promise<ToolResultBlock[]> => {
+  ): Promise<{ blocks: ToolResultBlock[]; isError: boolean }> => {
     switch (name) {
       case "read_file":
-        return readFileTool({
-          Path: String(rawArgs.Path ?? ""),
-          StartLine: typeof rawArgs.StartLine === "number" ? rawArgs.StartLine : undefined,
-          EndLine: typeof rawArgs.EndLine === "number" ? rawArgs.EndLine : undefined,
-          ByteOffset: typeof rawArgs.ByteOffset === "number" ? rawArgs.ByteOffset : undefined,
-        });
+        return {
+          blocks: await readFileTool({
+            Path: String(rawArgs.Path ?? ""),
+            StartLine: typeof rawArgs.StartLine === "number" ? rawArgs.StartLine : undefined,
+            EndLine: typeof rawArgs.EndLine === "number" ? rawArgs.EndLine : undefined,
+            ByteOffset: typeof rawArgs.ByteOffset === "number" ? rawArgs.ByteOffset : undefined,
+          }),
+          isError: false,
+        };
       case "write_file":
-        return writeFileTool({
-          Path: String(rawArgs.Path ?? ""),
-          Content: String(rawArgs.Content ?? ""),
-          Overwrite: typeof rawArgs.Overwrite === "boolean" ? rawArgs.Overwrite : undefined,
-          Append: typeof rawArgs.Append === "boolean" ? rawArgs.Append : undefined,
-        });
+        return {
+          blocks: await writeFileTool({
+            Path: String(rawArgs.Path ?? ""),
+            Content: String(rawArgs.Content ?? ""),
+            Overwrite: typeof rawArgs.Overwrite === "boolean" ? rawArgs.Overwrite : undefined,
+            Append: typeof rawArgs.Append === "boolean" ? rawArgs.Append : undefined,
+          }),
+          isError: false,
+        };
       case "edit_file":
-        return editFileTool({
-          Path: String(rawArgs.Path ?? ""),
-          Target: String(rawArgs.Target ?? ""),
-          Replacement: String(rawArgs.Replacement ?? ""),
-        });
+        return {
+          blocks: await editFileTool({
+            Path: String(rawArgs.Path ?? ""),
+            Target: String(rawArgs.Target ?? ""),
+            Replacement: String(rawArgs.Replacement ?? ""),
+          }),
+          isError: false,
+        };
       case "run_command": {
         const text = await deps.commandRunner.runCommand(sessionId, {
           CommandLine: String(rawArgs.CommandLine ?? ""),
@@ -181,7 +190,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
           IsDaemon: typeof rawArgs.IsDaemon === "boolean" ? rawArgs.IsDaemon : undefined,
           Cwd: typeof rawArgs.Cwd === "string" ? rawArgs.Cwd : undefined,
         });
-        return [{ type: "text", text }];
+        return { blocks: [{ type: "text", text }], isError: false };
       }
       case "manage_task": {
         const text = await deps.commandRunner.manageTask(sessionId, {
@@ -189,10 +198,10 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
           TaskId: typeof rawArgs.TaskId === "string" ? rawArgs.TaskId : undefined,
           Input: typeof rawArgs.Input === "string" ? rawArgs.Input : undefined,
         });
-        return [{ type: "text", text }];
+        return { blocks: [{ type: "text", text }], isError: false };
       }
       case "mcp":
-        return executeMcpRouter(
+        return executeMcpRouterWithStatus(
           deps.upstreamManager,
           {
             Action: String(rawArgs.Action ?? "") as McpRouterArgs["Action"],
@@ -240,7 +249,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
       const upstreamTool = toolName === "mcp" && typeof args.Tool === "string" ? args.Tool : null;
 
       try {
-        const content = await dispatchTool(sessionId, toolName, args);
+        const { blocks, isError } = await dispatchTool(sessionId, toolName, args);
         emitActivity({
           id: randomUUID(),
           timestamp: Date.now(),
@@ -249,11 +258,11 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
           upstreamServer,
           upstreamTool,
           durationMs: Date.now() - startedAt,
-          status: "ok",
+          status: isError ? "error" : "ok",
           argsSummary: summarizeText(JSON.stringify(args)),
-          resultPreview: previewBlocks(content),
+          resultPreview: previewBlocks(blocks),
         });
-        return { content };
+        return isError ? { content: blocks, isError: true } : { content: blocks };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         emitActivity({

@@ -53,8 +53,16 @@ export function OverviewPage({ onUnauthorized }: OverviewPageProps) {
   };
 
   const handleKill = async (taskId: string) => {
-    await api.killTask(taskId);
-    void refresh();
+    try {
+      await api.killTask(taskId);
+      void refresh();
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Failed to kill task");
+    }
   };
 
   if (loading) {

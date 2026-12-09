@@ -24,4 +24,18 @@ describe("CommandRunner", () => {
     assert.match(killed, /CANCELED|cancelled/i);
     await runner.shutdownAll();
   });
+
+  it("handles send_input against an already-exiting process without uncaught EPIPE", async () => {
+    const runner = new CommandRunner(() => ({
+      defaultCwd: process.cwd(),
+      holdMs: 5000,
+      maxOutputBytes: 4096,
+    }));
+    const fast = await runner.runCommand("s1", { CommandLine: "sleep 0.05", WaitMsBeforeAsync: 50, IsDaemon: true });
+    const taskId = fast.match(/TaskId:\s*(\S+)/)?.[1];
+    assert.ok(taskId);
+    await new Promise((r) => setTimeout(r, 150));
+    await assert.rejects(() => runner.manageTask("s1", { Action: "send_input", TaskId: taskId, Input: "hello\n" }));
+    await runner.shutdownAll();
+  });
 });

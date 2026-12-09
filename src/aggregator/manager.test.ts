@@ -85,4 +85,51 @@ describe("sanitizeGeminiSchema, UpstreamManager & mcp router", () => {
       await manager.closeAll();
     }
   });
+
+  it("drains verbose stdio stderr, does not wedge on bad transport config, and surfaces upstream isError", async () => {
+    const noisyStdioScript = [
+      "import { Server } from '@modelcontextprotocol/sdk/server/index.js';",
+      "import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';",
+      "import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';",
+      "process.stderr.write('x'.repeat(120000));",
+      "const s = new Server({ name: 'noisy', version: '1.0.0' }, { capabilities: { tools: {} } });",
+      "s.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: 'fail_tool', description: 'Fail', inputSchema: { type: 'object', properties: {} } }] }));",
+      "s.setRequestHandler(CallToolRequestSchema, async () => ({ isError: true, content: [{ type: 'text', text: 'boom' }] }));",
+      "await s.connect(new StdioServerTransport());",
+    ].join("\n");
+
+    const manager = new UpstreamManager({
+      noisy_stdio: {
+        enabled: true,
+        transport: "stdio",
+        description: "Noisy stderr",
+        command: process.execPath,
+        args: ["--input-type=module", "-e", noisyStdioScript],
+        timeoutMs: 3000,
+      },
+      bad_http: {
+        enabled: true,
+        transport: "http",
+        description: "Bad URL",
+        url: "not-a-valid-url",
+        timeoutMs: 1000,
+      },
+    });
+
+    try {
+      // Bad transport config must fail cleanly without wedging status as idle
+      await assert.rejects(() => manager.listTools("bad_http"));
+      assert.equal(manager.listServers().find((s) => s.id === "bad_http")?.status, "offline");
+
+      // Verbose stderr (>120KB) must not deadlock
+      const tools = await manager.listTools("noisy_stdio");
+      assert.equal(tools[0]?.name, "fail_tool");
+
+      // Upstream isError must propagate via callToolWithStatus
+      const res = await manager.callToolWithStatus("noisy_stdio", "fail_tool", {});
+      assert.equal(res.isError, true);
+    } finally {
+      await manager.closeAll();
+    }
+  });
 });

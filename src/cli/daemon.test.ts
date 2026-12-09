@@ -4,7 +4,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanStalePid, readPidRecord } from "./daemon.js";
+import { createServer } from "node:net";
+import { ConfigStore } from "../config/store.js";
+import { cleanStalePid, readPidRecord, startDaemon } from "./daemon.js";
 
 describe("daemon PID lifecycle", () => {
   it("detects and cleans stale daemon.pid pointing to a guaranteed-dead process", () => {
@@ -20,5 +22,19 @@ describe("daemon PID lifecycle", () => {
     const cleaned = cleanStalePid(pidFile);
     assert.equal(cleaned, true);
     assert.equal(existsSync(pidFile), false);
+  });
+
+  it("rejects startDaemon and cleans daemon.pid when port is already owned by another server", async () => {
+    const foreign = createServer();
+    await new Promise<void>((resolve) => foreign.listen(0, "127.0.0.1", () => resolve()));
+    const occupiedPort = (foreign.address() as import("node:net").AddressInfo).port;
+    const dir = mkdtempSync(join(tmpdir(), "gwmcp-eaddrinuse-"));
+    const store = new ConfigStore(dir);
+    try {
+      await assert.rejects(() => startDaemon(store, { port: occupiedPort }));
+      assert.equal(existsSync(store.paths.pidFile), false);
+    } finally {
+      foreign.close();
+    }
   });
 });

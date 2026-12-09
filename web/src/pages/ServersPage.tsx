@@ -57,24 +57,40 @@ export function ServersPage({ onUnauthorized }: ServersPageProps) {
   };
 
   const handleToggle = async (srv: UpstreamServerItem) => {
-    await api.updateServer(srv.id, {
-      enabled: !srv.enabled,
-      transport: srv.transport,
-      description: srv.description || undefined,
-      command: srv.command,
-      args: srv.args,
-      env: srv.env,
-      cwd: srv.cwd,
-      url: srv.url,
-      headers: srv.headers,
-      timeoutMs: srv.timeoutMs,
-    });
-    await load();
+    try {
+      await api.updateServer(srv.id, {
+        enabled: !srv.enabled,
+        transport: srv.transport,
+        description: srv.description || undefined,
+        command: srv.command,
+        args: srv.args,
+        env: srv.env,
+        cwd: srv.cwd,
+        url: srv.url,
+        headers: srv.headers,
+        timeoutMs: srv.timeoutMs,
+      });
+      await load();
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Failed to toggle server");
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await api.deleteServer(id);
-    await load();
+    try {
+      await api.deleteServer(id);
+      await load();
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Failed to delete server");
+    }
   };
 
   const handleInspect = async (id: string) => {

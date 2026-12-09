@@ -48,6 +48,12 @@ describe("web auth middleware & Express server", () => {
         headers: { "x-forwarded-for": "198.51.100.7", cookie },
       });
       assert.equal(remoteAllowed.status, 200);
+
+      // Malformed percent-encoded cookie must return 401, not 500
+      const malformed = await fetch(`${base}/api/status`, {
+        headers: { "x-forwarded-for": "198.51.100.7", cookie: "bad=%ZZ; gwmcp_session=%E0%A4%A" },
+      });
+      assert.equal(malformed.status, 401);
     } finally {
       server.closeAllConnections();
       server.close();

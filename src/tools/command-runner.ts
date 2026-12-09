@@ -148,9 +148,17 @@ export class CommandRunner {
     };
     this.tasks.set(taskId, task);
 
+    child.stdin?.on("error", () => {
+      // Prevent uncaught EPIPE if child exits while writing stdin
+    });
+
+    const maxMemChars = Math.max(opts.maxOutputBytes * 4, 32_768);
     const onChunk = (chunk: Buffer) => {
       const text = chunk.toString("utf8");
       task.output += text;
+      if (task.output.length > maxMemChars) {
+        task.output = task.output.slice(-maxMemChars);
+      }
       try {
         appendFileSync(logFile, text, "utf8");
       } catch {
@@ -164,6 +172,7 @@ export class CommandRunner {
         task.status = "done";
       }
       task.exitCode = code ?? (task.status === "canceled" ? -1 : 0);
+      this.pruneFinishedTasks();
       resolveDone();
     });
     child.on("error", (err) => {
@@ -214,10 +223,10 @@ export class CommandRunner {
     }
 
     if (args.Action === "send_input") {
-      if (task.status !== "running") {
+      if (task.status !== "running" || !task.child.stdin || !task.child.stdin.writable || task.child.stdin.destroyed) {
         throw new Error(`Task ${task.taskId} is not running`);
       }
-      task.child.stdin?.write(args.Input ?? "");
+      task.child.stdin.write(args.Input ?? "");
       return `Sent input to ${task.taskId}`;
     }
 
@@ -260,6 +269,16 @@ export class CommandRunner {
       this.killProcessGroup(task);
     }
     await Promise.race([Promise.all(running.map((t) => t.donePromise)), sleepMs(1500)]);
+  }
+
+  private pruneFinishedTasks(): void {
+    if (this.tasks.size <= 100) return;
+    for (const [id, task] of this.tasks) {
+      if (task.status !== "running") {
+        this.tasks.delete(id);
+        if (this.tasks.size <= 100) break;
+      }
+    }
   }
 
   private killProcessGroup(task: ManagedTask): void {

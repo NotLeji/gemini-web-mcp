@@ -62,6 +62,20 @@ export function isPortOpen(port: number, host = "127.0.0.1"): Promise<boolean> {
   });
 }
 
+async function probeDaemonPid(port: number, host = "127.0.0.1"): Promise<number | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 500);
+    const res = await fetch(`http://${host}:${port}/api/status`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = (await res.json()) as { pid?: unknown };
+    return typeof data.pid === "number" ? data.pid : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function waitPortReady(port: number, timeoutMs = 15_000, host = "127.0.0.1"): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -132,9 +146,29 @@ export async function startDaemon(
   const record: PidRecord = { pid: child.pid, port: targetPort, startedAt: Date.now() };
   writeFileSync(store.paths.pidFile, `${JSON.stringify(record, null, 2)}\n`, "utf8");
 
-  const ready = await waitPortReady(targetPort, 15_000, host);
-  if (!ready) {
-    throw new Error(`Daemon (PID ${child.pid}) did not become ready on ${host}:${targetPort} within 15s. Check ${store.paths.logFile}`);
+  const deadline = Date.now() + 15_000;
+  let verified = false;
+  while (Date.now() < deadline) {
+    if (!isPidAlive(child.pid)) {
+      break;
+    }
+    const respondingPid = await probeDaemonPid(targetPort, host);
+    if (respondingPid === child.pid) {
+      verified = true;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+
+  if (!verified) {
+    try {
+      unlinkSync(store.paths.pidFile);
+    } catch {
+      // Ignore cleanup error
+    }
+    throw new Error(
+      `Daemon (PID ${child.pid}) failed to start on ${host}:${targetPort} (port may be in use). Check ${store.paths.logFile}`,
+    );
   }
   return { pid: child.pid, port: targetPort, alreadyRunning: false };
 }
@@ -146,6 +180,16 @@ export async function stopDaemon(store: ConfigStore): Promise<{ stopped: boolean
   }
   if (!isPidAlive(rec.pid)) {
     cleanStalePid(store.paths.pidFile);
+    return { stopped: false, pid: rec.pid };
+  }
+  const host = store.load().host || "127.0.0.1";
+  const livePid = await probeDaemonPid(rec.port, host);
+  if (livePid !== null && livePid !== rec.pid) {
+    try {
+      unlinkSync(store.paths.pidFile);
+    } catch {
+      // Ignore cleanup error
+    }
     return { stopped: false, pid: rec.pid };
   }
   try {

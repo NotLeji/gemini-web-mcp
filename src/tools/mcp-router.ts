@@ -26,55 +26,79 @@ function capTextBlock(text: string, maxBytes: number): string {
   return `${preview}\n\n[Truncated ${buf.length - maxBytes} bytes. Full output saved to: ${spillPath}]`;
 }
 
-export async function executeMcpRouter(
+export async function executeMcpRouterWithStatus(
   manager: UpstreamManager,
   args: McpRouterArgs,
   getMaxOutputBytes: () => number,
-): Promise<ToolResultBlock[]> {
+): Promise<{ blocks: ToolResultBlock[]; isError: boolean }> {
   try {
     if (args.Action === "list_servers") {
       const servers = manager.listServers();
-      return [{ type: "text", text: JSON.stringify(servers, null, 2) }];
+      return { blocks: [{ type: "text", text: JSON.stringify(servers, null, 2) }], isError: false };
     }
 
     if (args.Action === "list_tools") {
       if (!args.Server) {
-        return [{ type: "text", text: "Error: Server is required for Action=list_tools" }];
+        return { blocks: [{ type: "text", text: "Error: Server is required for Action=list_tools" }], isError: true };
       }
       const tools = await manager.listTools(args.Server, args.Query);
-      return [{ type: "text", text: capTextBlock(JSON.stringify(tools, null, 2), getMaxOutputBytes()) }];
+      return {
+        blocks: [{ type: "text", text: capTextBlock(JSON.stringify(tools, null, 2), getMaxOutputBytes()) }],
+        isError: false,
+      };
     }
 
     if (args.Action === "call_tool") {
       if (!args.Server || !args.Tool) {
-        return [{ type: "text", text: "Error: Server and Tool are required for Action=call_tool" }];
+        return {
+          blocks: [{ type: "text", text: "Error: Server and Tool are required for Action=call_tool" }],
+          isError: true,
+        };
       }
       let parsedArgs: Record<string, unknown> = {};
       if (args.ArgumentsJson && args.ArgumentsJson.trim()) {
         try {
           const parsed: unknown = JSON.parse(args.ArgumentsJson);
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            return [{ type: "text", text: "Error: Invalid JSON object in ArgumentsJson" }];
+            return { blocks: [{ type: "text", text: "Error: Invalid JSON object in ArgumentsJson" }], isError: true };
           }
           parsedArgs = parsed as Record<string, unknown>;
         } catch (err) {
-          return [
-            {
-              type: "text",
-              text: `Error: Invalid JSON in ArgumentsJson: ${err instanceof Error ? err.message : String(err)}`,
-            },
-          ];
+          return {
+            blocks: [
+              {
+                type: "text",
+                text: `Error: Invalid JSON in ArgumentsJson: ${err instanceof Error ? err.message : String(err)}`,
+              },
+            ],
+            isError: true,
+          };
         }
       }
-      const blocks = await manager.callTool(args.Server, args.Tool, parsedArgs);
+      const res = await manager.callToolWithStatus(args.Server, args.Tool, parsedArgs);
       const maxBytes = getMaxOutputBytes();
-      return blocks.map((block) =>
-        block.type === "text" ? { type: "text", text: capTextBlock(block.text, maxBytes) } : block,
-      );
+      return {
+        blocks: res.blocks.map((block) =>
+          block.type === "text" ? { type: "text", text: capTextBlock(block.text, maxBytes) } : block,
+        ),
+        isError: res.isError,
+      };
     }
 
-    return [{ type: "text", text: `Error: Unknown Action "${String(args.Action)}"` }];
+    return { blocks: [{ type: "text", text: `Error: Unknown Action "${String(args.Action)}"` }], isError: true };
   } catch (err) {
-    return [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }];
+    return {
+      blocks: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+      isError: true,
+    };
   }
+}
+
+export async function executeMcpRouter(
+  manager: UpstreamManager,
+  args: McpRouterArgs,
+  getMaxOutputBytes: () => number,
+): Promise<ToolResultBlock[]> {
+  const res = await executeMcpRouterWithStatus(manager, args, getMaxOutputBytes);
+  return res.blocks;
 }

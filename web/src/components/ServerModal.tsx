@@ -55,9 +55,11 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
           payload.command = command.trim();
           payload.args = argsText.trim() ? argsText.trim().split(/\s+/) : [];
           if (cwd.trim()) payload.cwd = cwd.trim();
+          if (initial?.env && Object.keys(initial.env).length > 0) payload.env = initial.env;
         } else {
           if (!url.trim()) throw new Error("URL is required for http transport.");
           payload.url = url.trim();
+          if (initial?.headers && Object.keys(initial.headers).length > 0) payload.headers = initial.headers;
         }
         await onSave(id.trim(), payload, isEdit);
       }

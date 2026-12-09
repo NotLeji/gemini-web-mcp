@@ -10,6 +10,7 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
   const [clients, setClients] = useState<OAuthClientItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
   const [skillDirsText, setSkillDirsText] = useState("");
@@ -39,6 +40,7 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     if (!settings) return;
+    setActionError(null);
     try {
       const skillDirs = skillDirsText
         .split(/\r?\n/)
@@ -56,18 +58,40 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 2000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save settings");
+      if (err instanceof ApiUnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to save settings");
     }
   };
 
   const handleRotate = async () => {
-    const res = await api.rotateOwnerToken();
-    setSettings((prev) => (prev ? { ...prev, ownerToken: res.ownerToken } : prev));
+    setActionError(null);
+    try {
+      const res = await api.rotateOwnerToken();
+      setSettings((prev) => (prev ? { ...prev, ownerToken: res.ownerToken } : prev));
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to rotate Owner Password");
+    }
   };
 
   const handleRevoke = async (clientId: string) => {
-    await api.revokeClient(clientId);
-    await load();
+    setActionError(null);
+    try {
+      await api.revokeClient(clientId);
+      await load();
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to revoke OAuth client");
+    }
   };
 
   const copyOwnerToken = async () => {
@@ -112,6 +136,16 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
           Configure runtime defaults, Owner Password, and connected OAuth 2.1 clients.
         </p>
       </header>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl text-sm font-medium"
+          style={{ background: "var(--m3-error-container)", color: "var(--m3-on-error-container)" }}
+        >
+          {actionError}
+        </div>
+      )}
 
       <form onSubmit={handleSave} className="m3-card p-6 flex flex-col gap-4">
         <h2 className="text-lg font-bold m-0">Gateway Configuration</h2>

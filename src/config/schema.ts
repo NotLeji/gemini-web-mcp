@@ -2,18 +2,35 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 
-export const UpstreamServerSchema = z.object({
-  enabled: z.boolean().default(true),
-  transport: z.enum(["stdio", "http"]),
-  description: z.string().optional(),
-  command: z.string().optional(),
-  args: z.array(z.string()).optional(),
-  env: z.record(z.string(), z.string()).optional(),
-  cwd: z.string().optional(),
-  url: z.string().optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-  timeoutMs: z.number().int().positive().optional(),
-});
+export const UpstreamServerSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    transport: z.enum(["stdio", "http"]),
+    description: z.string().optional(),
+    command: z.string().optional(),
+    args: z.array(z.string()).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+    cwd: z.string().optional(),
+    url: z.string().optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+    timeoutMs: z.number().int().positive().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.transport === "stdio" && (!val.command || !val.command.trim())) {
+      ctx.addIssue({ code: "custom", path: ["command"], message: "stdio transport requires command" });
+    }
+    if (val.transport === "http") {
+      if (!val.url || !val.url.trim()) {
+        ctx.addIssue({ code: "custom", path: ["url"], message: "http transport requires url" });
+      } else {
+        try {
+          new URL(val.url);
+        } catch {
+          ctx.addIssue({ code: "custom", path: ["url"], message: "http transport url must be a valid URL" });
+        }
+      }
+    }
+  });
 
 export type UpstreamServerConfig = z.infer<typeof UpstreamServerSchema>;
 

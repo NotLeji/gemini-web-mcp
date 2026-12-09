@@ -175,7 +175,11 @@ export class UpstreamManager {
     }
   }
 
-  async callTool(serverId: string, toolName: string, args: Record<string, unknown>): Promise<ToolResultBlock[]> {
+  async callToolWithStatus(
+    serverId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<{ blocks: ToolResultBlock[]; isError: boolean }> {
     const entry = this.requireEnabledEntry(serverId);
     const timeoutMs = entry.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const client = await this.ensureConnected(entry, timeoutMs);
@@ -187,13 +191,21 @@ export class UpstreamManager {
       );
       entry.status = "connected";
       entry.lastError = null;
-      return mapContentBlocks(result.content);
+      return {
+        blocks: mapContentBlocks(result.content),
+        isError: Boolean(result.isError),
+      };
     } catch (err) {
       entry.status = "error";
       entry.lastError = err instanceof Error ? err.message : String(err);
       await this.disconnectEntry(entry);
       throw err;
     }
+  }
+
+  async callTool(serverId: string, toolName: string, args: Record<string, unknown>): Promise<ToolResultBlock[]> {
+    const res = await this.callToolWithStatus(serverId, toolName, args);
+    return res.blocks;
   }
 
   async testServer(serverId: string): Promise<{
@@ -221,6 +233,11 @@ export class UpstreamManager {
       return { ok: true, status: "connected", tools };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      if (entry.status !== "offline") {
+        entry.status = "error";
+        entry.lastError = message;
+      }
+      await this.disconnectEntry(entry);
       return { ok: false, status: entry.status, tools: [], error: message };
     }
   }
@@ -251,24 +268,57 @@ export class UpstreamManager {
 
     const connectTask = (async () => {
       const client = new Client({ name: "gemini-web-mcp", version: "0.1.0" });
-      const transport = this.createTransport(entry.config);
-      client.onclose = () => {
-        if (entry.client === client) {
-          entry.client = null;
-          if (entry.status === "connected") {
-            entry.status = "idle";
-          }
-        }
-      };
+      let stderrTail = "";
+      let rejectTransportError: ((err: Error) => void) | null = null;
+      const transportErrorPromise = new Promise<never>((_resolve, reject) => {
+        rejectTransportError = reject;
+      });
+      // Prevent unhandled rejection if connect succeeds before transport error
+      transportErrorPromise.catch(() => undefined);
+
       try {
-        await withTimeout(client.connect(transport), timeoutMs, `connect(${entry.id})`);
+        const transport = this.createTransport(entry.config);
+        if (transport instanceof StdioClientTransport && transport.stderr) {
+          transport.stderr.on("data", (chunk: Buffer | string) => {
+            stderrTail += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+            if (stderrTail.length > 4096) {
+              stderrTail = stderrTail.slice(-4096);
+            }
+          });
+        }
+        client.onerror = (err) => {
+          rejectTransportError?.(err instanceof Error ? err : new Error(String(err)));
+        };
+        client.onclose = () => {
+          if (entry.client === client) {
+            entry.client = null;
+            if (entry.status === "connected") {
+              entry.status = "idle";
+            }
+          }
+        };
+        await withTimeout(
+          Promise.race([client.connect(transport), transportErrorPromise]),
+          timeoutMs,
+          `connect(${entry.id})`,
+        );
+        // Guard against hot-reload replacing or removing this entry mid-connect
+        if (this.servers.get(entry.id) !== entry) {
+          try {
+            await client.close();
+          } catch {
+            // Ignore close errors
+          }
+          throw new Error(`Upstream "${entry.id}" was reloaded during connection`);
+        }
         entry.client = client;
         entry.status = "connected";
         entry.lastError = null;
         return client;
       } catch (err) {
         entry.status = "offline";
-        entry.lastError = err instanceof Error ? err.message : String(err);
+        const baseMsg = err instanceof Error ? err.message : String(err);
+        entry.lastError = stderrTail.trim() ? `${baseMsg} (stderr: ${stderrTail.trim().slice(-200)})` : baseMsg;
         try {
           await client.close();
         } catch {
