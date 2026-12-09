@@ -11,10 +11,12 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build:server": "tsc -p tsconfig.build.json",
-    "build": "pnpm clean && pnpm build:server",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:web": "pnpm --dir web build",
+    "build": "pnpm clean && pnpm build:server && pnpm build:web",
+    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --dir web typecheck",
     "test": "tsx --import ./bin/silence-sqlite-warning.js --test --test-concurrency=1 \"src/**/*.test.ts\"",
-    "dev:server": "tsx --import ./bin/silence-sqlite-warning.js --watch src/server.ts"
+    "dev:server": "tsx --import ./bin/silence-sqlite-warning.js --watch src/server.ts",
+    "dev:web": "pnpm --dir web dev"
   },
   "dependencies": {
     "@clack/prompts": "^1.0.1",
