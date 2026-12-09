@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LoginGate } from "./components/LoginGate";
 import { NavRail, type NavPage } from "./components/NavRail";
 import { api } from "./lib/api";
+import { usePageEntrance } from "./lib/motion";
 import { ActivityPage } from "./pages/ActivityPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ServersPage } from "./pages/ServersPage";
@@ -16,6 +17,9 @@ export function App() {
     const saved = localStorage.getItem("gwmcp-theme");
     return saved === "dark" ? "dark" : "light";
   });
+
+  const mainRef = useRef<HTMLElement | null>(null);
+  usePageEntrance(mainRef, `${authChecked}-${authenticated}-${page}`);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -38,39 +42,69 @@ export function App() {
     void checkAuth();
   }, [checkAuth]);
 
-  const handleLogout = async () => {
-    await api.logout();
-    setAuthenticated(false);
+  const handleSelectPage = (next: NavPage) => {
+    setPage(next);
+    window.scrollTo({ top: 0, behavior: "auto" });
   };
+
+  const handleUnauthorized = useCallback(() => {
+    setAuthenticated(false);
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } finally {
+      setAuthenticated(false);
+    }
+  };
+
+  const toggleTheme = () => setTheme((prev) => (prev === "light" ? "dark" : "light"));
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm" style={{ color: "var(--m3-on-surface-variant)" }}>
-        Checking gateway access...
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="bay-panel px-6 py-4 font-mono text-sm" style={{ color: "var(--muted)" }}>
+          Checking gateway access...
+        </div>
       </div>
     );
   }
 
   if (!authenticated) {
-    return <LoginGate onSuccess={() => void checkAuth()} />;
+    return <LoginGate theme={theme} onToggleTheme={toggleTheme} onSuccess={() => void checkAuth()} />;
   }
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row">
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
+
       <NavRail
         active={page}
-        onSelect={setPage}
+        onSelect={handleSelectPage}
         theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+        onToggleTheme={toggleTheme}
         showLogout={!directLoopback}
         onLogout={() => void handleLogout()}
       />
 
-      <main className="flex-1 p-5 sm:p-8 pb-24 md:pb-8 max-w-6xl w-full mx-auto">
-        {page === "overview" && <OverviewPage onUnauthorized={() => setAuthenticated(false)} />}
-        {page === "servers" && <ServersPage onUnauthorized={() => setAuthenticated(false)} />}
-        {page === "activity" && <ActivityPage onUnauthorized={() => setAuthenticated(false)} />}
-        {page === "settings" && <SettingsPage onUnauthorized={() => setAuthenticated(false)} />}
+      <main
+        id="main-content"
+        ref={mainRef}
+        tabIndex={-1}
+        className="flex-1 min-w-0 p-4 sm:p-8 pb-24 md:pb-10 max-w-7xl w-full mx-auto outline-none"
+      >
+        {page === "overview" && (
+          <OverviewPage
+            onNavigate={handleSelectPage}
+            onUnauthorized={handleUnauthorized}
+          />
+        )}
+        {page === "servers" && <ServersPage onUnauthorized={handleUnauthorized} />}
+        {page === "activity" && <ActivityPage onUnauthorized={handleUnauthorized} />}
+        {page === "settings" && <SettingsPage onUnauthorized={handleUnauthorized} />}
       </main>
     </div>
   );

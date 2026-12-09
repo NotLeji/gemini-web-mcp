@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../lib/api";
+import { PatchMarkIcon, ThemeIcon } from "./Icons";
 
 interface LoginGateProps {
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
   onSuccess: () => void;
 }
 
-export function LoginGate({ onSuccess }: LoginGateProps) {
+export function LoginGate({ theme, onToggleTheme, onSuccess }: LoginGateProps) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -25,24 +28,36 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <main className="m3-card w-full max-w-md p-8">
-        <div
-          className="inline-flex h-12 w-12 items-center justify-center rounded-2xl text-base font-bold mb-4"
-          style={{ background: "var(--m3-primary-container)", color: "var(--m3-on-primary-container)" }}
-        >
-          GW
+    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-8">
+      <div className="flex items-center justify-between max-w-4xl w-full mx-auto">
+        <div className="flex items-center gap-2.5">
+          <PatchMarkIcon className="w-7 h-7" />
+          <span className="font-bold text-base">gwmcp</span>
         </div>
-        <h1 className="text-2xl font-bold m-0 mb-2">Owner Password Required</h1>
-        <p className="text-sm m-0 mb-6" style={{ color: "var(--m3-on-surface-variant)" }}>
-          Remote access to the gwmcp Control Desk requires your Owner Password from ~/.gemini-web-mcp/auth.json.
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-pressed={theme === "dark"}
+          className="btn-ghost text-xs"
+        >
+          <ThemeIcon dark={theme === "dark"} />
+          <span>{theme === "light" ? "Daylight" : "Night"}</span>
+        </button>
+      </div>
+
+      <main className="bay-panel w-full max-w-lg mx-auto p-6 sm:p-8 my-8">
+        <div className="type-bus-label mb-2">Remote Security Gate</div>
+        <h1 className="type-display mb-3">Owner Password Required</h1>
+        <p className="text-sm m-0 mb-6" style={{ color: "var(--muted)" }}>
+          Proxied or remote connections to the gwmcp Patch Desk require your Owner Password from{" "}
+          <code className="font-mono text-xs">~/.gemini-web-mcp/auth.json</code>.
         </p>
 
         {error && (
           <div
             role="alert"
-            className="mb-4 px-4 py-3 rounded-2xl text-sm font-medium"
-            style={{ background: "var(--m3-error-container)", color: "var(--m3-on-error-container)" }}
+            className="mb-4 px-4 py-3 rounded-[12px] text-sm font-medium"
+            style={{ background: "var(--danger-soft)", color: "var(--on-danger-soft)" }}
           >
             {error}
           </div>
@@ -60,15 +75,19 @@ export function LoginGate({ onSuccess }: LoginGateProps) {
               autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="m3-input font-mono"
+              className="bay-input font-mono"
               placeholder="Paste Owner Password"
             />
           </div>
-          <button type="submit" disabled={submitting} className="m3-btn-primary w-full">
-            {submitting ? "Signing in..." : "Unlock Control Desk"}
+          <button type="submit" disabled={submitting} className="btn-latch w-full">
+            {submitting ? "Verifying..." : "Unlock Control Desk"}
           </button>
         </form>
       </main>
+
+      <footer className="text-center font-mono text-xs" style={{ color: "var(--muted)" }}>
+        HttpOnly SameSite=Lax cookie session
+      </footer>
     </div>
   );
 }

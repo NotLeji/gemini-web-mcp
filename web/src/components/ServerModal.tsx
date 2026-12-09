@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { UpstreamServerItem } from "../lib/api";
+import { useDialogFocus } from "../lib/useDialogFocus";
 
 interface ServerModalProps {
   initial?: UpstreamServerItem | null;
@@ -9,6 +10,9 @@ interface ServerModalProps {
 
 export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
   const isEdit = Boolean(initial);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(dialogRef, onClose);
+
   const [mode, setMode] = useState<"form" | "json">("form");
   const [id, setId] = useState(initial?.id ?? "");
   const [transport, setTransport] = useState<"stdio" | "http">(initial?.transport ?? "stdio");
@@ -23,13 +27,8 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const envCount = initial?.env ? Object.keys(initial.env).length : 0;
+  const headerCount = initial?.headers ? Object.keys(initial.headers).length : 0;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -40,7 +39,8 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
         const parsed = JSON.parse(jsonSnippet) as Record<string, unknown>;
         const targetId = id.trim() || String(parsed.id ?? "").trim();
         if (!targetId) throw new Error("Provide a Server ID above or inside the JSON object.");
-        const serverObj = parsed.server && typeof parsed.server === "object" ? (parsed.server as Record<string, unknown>) : parsed;
+        const serverObj =
+          parsed.server && typeof parsed.server === "object" ? (parsed.server as Record<string, unknown>) : parsed;
         await onSave(targetId, serverObj, isEdit);
       } else {
         if (!id.trim()) throw new Error("Server ID is required.");
@@ -73,35 +73,45 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="server-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: "rgba(16, 14, 11, 0.55)" }}
+      style={{ background: "rgba(17, 17, 16, 0.64)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="m3-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between gap-4 mb-4">
-          <h2 id="server-modal-title" className="text-xl font-bold m-0">
-            {isEdit ? `Edit ${initial?.id}` : "Add Upstream MCP Server"}
-          </h2>
-          <button type="button" onClick={onClose} className="m3-btn-tonal text-sm">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="server-modal-title"
+        tabIndex={-1}
+        className="bay-panel w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 outline-none"
+      >
+        <div className="flex items-center justify-between gap-4 pb-4 mb-4 border-b" style={{ borderColor: "var(--line)" }}>
+          <div>
+            <div className="type-bus-label mb-0.5">Patch Bay Config</div>
+            <h2 id="server-modal-title" className="text-xl font-bold">
+              {isEdit ? `Edit ${initial?.id}` : "Add Upstream MCP Server"}
+            </h2>
+          </div>
+          <button type="button" onClick={onClose} className="btn-ghost text-sm">
             Close
           </button>
         </div>
 
         {!isEdit && (
-          <div className="flex gap-2 mb-5">
+          <div className="flex flex-wrap gap-2 mb-5">
             <button
               type="button"
               onClick={() => setMode("form")}
-              className={mode === "form" ? "m3-btn-primary text-sm" : "m3-btn-tonal text-sm"}
+              className={mode === "form" ? "btn-latch text-xs" : "btn-ghost text-xs"}
             >
               Guided Form
             </button>
             <button
               type="button"
               onClick={() => setMode("json")}
-              className={mode === "json" ? "m3-btn-primary text-sm" : "m3-btn-tonal text-sm"}
+              className={mode === "json" ? "btn-latch text-xs" : "btn-ghost text-xs"}
             >
               Paste JSON Snippet
             </button>
@@ -111,8 +121,8 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
         {error && (
           <div
             role="alert"
-            className="mb-4 px-4 py-3 rounded-2xl text-sm font-medium"
-            style={{ background: "var(--m3-error-container)", color: "var(--m3-on-error-container)" }}
+            className="mb-4 px-4 py-3 rounded-[12px] text-sm font-medium"
+            style={{ background: "var(--danger-soft)", color: "var(--on-danger-soft)" }}
           >
             {error}
           </div>
@@ -125,7 +135,7 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
             </label>
             <input
               id="srv-id"
-              className="m3-input font-mono"
+              className="bay-input font-mono"
               value={id}
               disabled={isEdit}
               onChange={(e) => setId(e.target.value)}
@@ -141,7 +151,7 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
               <textarea
                 id="srv-json"
                 rows={8}
-                className="m3-input font-mono text-xs"
+                className="bay-input font-mono text-xs"
                 value={jsonSnippet}
                 onChange={(e) => setJsonSnippet(e.target.value)}
                 placeholder={'{\n  "transport": "stdio",\n  "command": "npx",\n  "args": ["-y", "@upstash/context7-mcp"]\n}'}
@@ -156,7 +166,7 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
                   </label>
                   <select
                     id="srv-transport"
-                    className="m3-input"
+                    className="bay-input"
                     value={transport}
                     onChange={(e) => setTransport(e.target.value as "stdio" | "http")}
                   >
@@ -171,7 +181,7 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
                   <input
                     id="srv-timeout"
                     type="number"
-                    className="m3-input font-mono"
+                    className="bay-input font-mono"
                     value={timeoutMs}
                     onChange={(e) => setTimeoutMs(e.target.value)}
                   />
@@ -184,7 +194,7 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
                 </label>
                 <input
                   id="srv-desc"
-                  className="m3-input"
+                  className="bay-input"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Short description shown to Gemini"
@@ -199,7 +209,7 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
                     </label>
                     <input
                       id="srv-cmd"
-                      className="m3-input font-mono"
+                      className="bay-input font-mono"
                       value={command}
                       onChange={(e) => setCommand(e.target.value)}
                       placeholder="npx"
@@ -211,7 +221,7 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
                     </label>
                     <input
                       id="srv-args"
-                      className="m3-input font-mono"
+                      className="bay-input font-mono"
                       value={argsText}
                       onChange={(e) => setArgsText(e.target.value)}
                       placeholder="-y @modelcontextprotocol/server-memory"
@@ -223,39 +233,51 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
                     </label>
                     <input
                       id="srv-cwd"
-                      className="m3-input font-mono"
+                      className="bay-input font-mono"
                       value={cwd}
                       onChange={(e) => setCwd(e.target.value)}
                     />
                   </div>
+                  {envCount > 0 && (
+                    <div className="bay-socket px-3 py-2 font-mono text-xs" style={{ color: "var(--muted)" }}>
+                      Preserving {envCount} configured environment {envCount === 1 ? "variable" : "variables"} on save.
+                    </div>
+                  )}
                 </>
               ) : (
-                <div>
-                  <label htmlFor="srv-url" className="block text-sm font-semibold mb-1">
-                    Endpoint URL
-                  </label>
-                  <input
-                    id="srv-url"
-                    className="m3-input font-mono"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="http://127.0.0.1:8080/mcp"
-                  />
-                </div>
+                <>
+                  <div>
+                    <label htmlFor="srv-url" className="block text-sm font-semibold mb-1">
+                      Endpoint URL
+                    </label>
+                    <input
+                      id="srv-url"
+                      className="bay-input font-mono"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="http://127.0.0.1:8080/mcp"
+                    />
+                  </div>
+                  {headerCount > 0 && (
+                    <div className="bay-socket px-3 py-2 font-mono text-xs" style={{ color: "var(--muted)" }}>
+                      Preserving {headerCount} configured HTTP {headerCount === 1 ? "header" : "headers"} on save.
+                    </div>
+                  )}
+                </>
               )}
 
-              <label className="inline-flex items-center gap-2.5 text-sm font-medium cursor-pointer">
+              <label className="inline-flex items-center gap-2.5 text-sm font-medium cursor-pointer min-h-[44px]">
                 <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
                 <span>Enabled for Gemini routing</span>
               </label>
             </>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="m3-btn-tonal">
+          <div className="flex flex-wrap justify-end gap-2 pt-3 border-t" style={{ borderColor: "var(--line)" }}>
+            <button type="button" onClick={onClose} className="btn-ghost">
               Cancel
             </button>
-            <button type="submit" disabled={saving} className="m3-btn-primary">
+            <button type="submit" disabled={saving} className="btn-latch">
               {saving ? "Saving..." : "Save Server"}
             </button>
           </div>
