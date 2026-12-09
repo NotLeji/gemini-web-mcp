@@ -1,0 +1,26 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Private & local planning artifacts
+Plan/
+private.md
+.superpowers/
+anti-slop/
+.env
+.env.*
+!.env.example
+
+# Runtime state, logs & databases
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.pid
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
