@@ -1,0 +1,79 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { UpstreamManager } from "../aggregator/manager.js";
+import type { AppConfig } from "../config/schema.js";
+
+function expandHome(p: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return join(homedir(), p.slice(2));
+  return p;
+}
+
+function parseSkillFrontmatter(content: string): { name?: string; description?: string } {
+  const match = content.match(/^---\s*\n([\s\S]*?)\n---/);
+  if (!match) return {};
+  const fm = match[1] ?? "";
+  const name = fm.match(/^name:\s*(.+)$/m)?.[1]?.trim().replace(/^["']|["']$/g, "");
+  const description = fm.match(/^description:\s*(.+)$/m)?.[1]?.trim().replace(/^["']|["']$/g, "");
+  return { name, description };
+}
+
+function discoverSkills(skillDirs: string[]): Array<{ name: string; description: string; path: string }> {
+  const skills: Array<{ name: string; description: string; path: string }> = [];
+  for (const rawDir of skillDirs) {
+    const dir = expandHome(rawDir);
+    if (!existsSync(dir)) continue;
+    try {
+      for (const entry of readdirSync(dir)) {
+        const skillFile = join(dir, entry, "SKILL.md");
+        if (!existsSync(skillFile) || !statSync(skillFile).isFile()) continue;
+        const meta = parseSkillFrontmatter(readFileSync(skillFile, "utf8"));
+        skills.push({
+          name: meta.name || entry,
+          description: meta.description || "",
+          path: skillFile,
+        });
+      }
+    } catch {
+      // Skip unreadable skill directory
+    }
+  }
+  return skills;
+}
+
+export function buildInstructions(config: AppConfig, manager: UpstreamManager): string {
+  const sections: string[] = [];
+
+  if (config.instructionsFile) {
+    const filePath = expandHome(config.instructionsFile);
+    if (existsSync(filePath)) {
+      try {
+        const content = readFileSync(filePath, "utf8").trim();
+        if (content) {
+          sections.push(content);
+        }
+      } catch {
+        // Ignore unreadable instructions file
+      }
+    }
+  }
+
+  const skills = discoverSkills(config.skillDirs);
+  if (skills.length > 0) {
+    const lines = skills.map((s) => `- ${s.name} (${s.path})${s.description ? `: ${s.description}` : ""}`);
+    sections.push(`## Available Skills\n${lines.join("\n")}`);
+  }
+
+  const servers = manager.listServers();
+  if (servers.length > 0) {
+    const lines = servers.map(
+      (s) => `- ${s.id} [${s.transport}, ${s.status}]${s.description ? `: ${s.description}` : ""}`,
+    );
+    sections.push(
+      `## Connected Upstream MCP Servers\nUse the \`mcp\` tool with Action="list_tools" and Action="call_tool" to access these servers:\n${lines.join("\n")}`,
+    );
+  }
+
+  return sections.join("\n\n");
+}
