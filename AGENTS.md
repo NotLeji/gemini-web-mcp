@@ -1,60 +1,62 @@
 # Repository Guidelines
 
 ## Project Overview
-`gemini-web-mcp` (CLI command: `gwmcp`) is a self-hosted, single-runtime Node.js/TypeScript MCP gateway for Google Gemini Web (`gemini.google.com` Custom Connectors). It exposes a fixed 6-tool surface (5 native `agy` local tools plus 1 unified `mcp` upstream router) so Gemini Web only requires one-time tool permission approval even as upstream MCP servers are added or toggled, paired with a detached background CLI launcher and an embedded Material You Expressive (M3 Expressive) Web UI.
+`gemini-web-mcp` (CLI command: `gwmcp`) is a self-hosted, single-runtime Node.js/TypeScript MCP gateway for Google Gemini Web (`gemini.google.com` Custom Connectors). It exposes a fixed 6-tool surface (5 native `agy` local tools plus 1 unified `mcp` upstream router) so Gemini Web requires only one-time tool permission approval even as upstream MCP servers are added or toggled, paired with a detached background CLI daemon and an embedded **Gemini Patch Desk** Web UI.
 
-## Architecture & Module Boundaries
-Keep each module focused on a single responsibility with explicit TypeScript interfaces:
-- `src/config/`: Zod-validated config loader/atomic saver (`~/.gemini-web-mcp/config.json`) and Owner Password store (`~/.gemini-web-mcp/auth.json`, mode `0600`).
-- `src/db/`: Built-in `node:sqlite` database wrapper (`~/.gemini-web-mcp/state.db`) for OAuth clients/tokens (SHA-256 hashed) and bounded tool-call activity logs.
-- `src/oauth/`: OAuth 2.1 + PKCE + Dynamic Client Registration (RFC 9728 / RFC 8414 / RFC 7591), Owner Password `/oauth/approve` page, 30-day access tokens, and 300s refresh-token rotation grace window.
-- `src/mcp/`: Streamable HTTP `/mcp` router, soft `Mcp-Session-Id` session isolation, Gemini JSON Schema sanitizer, and `GEMINI.md` / `SKILL.md` + active upstream summary instructions builder.
-- `src/tools/`: The 5 native `agy` tools (`read_file`, `write_file`, `edit_file`, `run_command` with PTY + 45s smart hold, `manage_task`) and the 1 unified `mcp` router tool.
-- `src/aggregator/`: Standalone upstream MCP client manager (`stdio` and `http` transports), lazy on-demand connections, 45s call timeout, offline error isolation, and zero-reconnect hot reload.
-- `src/api/`: Express REST API (`/api/*`), live SSE activity stream (`/api/events`), and loopback vs remote Owner Password session middleware.
-- `src/cli/`: Detached background daemon launcher (`bin/gwmcp.js`), PID/port lifecycle management, interactive post-launch menu, and direct subcommands (`start`, `stop`, `restart`, `status`, `web`, `logs`, `init`).
-- `web/`: React + TypeScript + Vite + Tailwind Material You Expressive dashboard compiled to `dist/web/` and served statically at `/web/`.
+## Architecture & Data Flow
+One Express 5 HTTP server (`src/server.ts`) serves OAuth 2.1, stateless Streamable HTTP `/mcp`, REST/SSE `/api/*`, and the pre-built SPA at `/web/`. See `docs/architecture.md` for Mermaid diagrams.
+
+- `src/config/`: Zod-validated config loader/atomic saver (`~/.gemini-web-mcp/config.json`) with transport-specific `.superRefine` checks, and `0600` Owner Password store (`~/.gemini-web-mcp/auth.json`).
+- `src/db/`: Built-in `node:sqlite` (`DatabaseSync`, WAL mode) store (`~/.gemini-web-mcp/state.db`) for SHA-256 hashed OAuth clients/codes/tokens and bounded `activity_log` (last 500 calls).
+- `src/oauth/`: OAuth 2.1 + PKCE `S256` + Dynamic Client Registration (RFC 9728 / RFC 8414 / RFC 7591), Owner Password `/oauth/approve` page, 30-day access/refresh tokens, and 300s concurrent refresh-token rotation grace (`COALESCE(rotated_at, ?)`).
+- `src/mcp/`: Stateless `StreamableHTTPServerTransport` `/mcp` handler (`mcp-handler.ts`), 6 sanitized tool schemas (`tool-definitions.ts`), recursive `sanitizeGeminiSchema()` (`schema-sanitizer.ts`), soft `Mcp-Session-Id` session tracking, and `GEMINI.md` / `SKILL.md` + upstream summary builder (`instructions.ts`).
+- `src/tools/`: Native `agy` file tools (`file-tools.ts`: paginated UTF-8 + magic-byte multimodal sniffing + CRLF-preserving `edit_file`), detached PTY command runner (`command-runner.ts` + `pty-helpers.ts`: 45s smart hold, process-group `SIGKILL`, stdin `EPIPE` guard), and unified `mcp` router (`mcp-router.ts`).
+- `src/aggregator/`: Lazy-connected `stdio` and Streamable `http` upstream MCP client manager (`manager.ts`) with stderr ring-buffer draining, fast transport error rejection, 45s call timeouts, `isError` propagation, and zero-reconnect hot reload.
+- `src/api/`: Direct loopback bypass vs HMAC-SHA256 remote session cookie middleware (`auth-middleware.ts`), REST CRUD + `/api/events` SSE activity stream (`routes.ts`).
+- `src/cli/`: Detached background daemon lifecycle (`daemon.ts`: stale PID auto-clean, `/api/status` PID ownership verification, `SIGTERM` -> 3s -> `SIGKILL`), `@clack/prompts` post-launch menu (`menu.ts`), and subcommand dispatcher (`index.ts`).
+- `web/`: React 19 + TypeScript + Vite + Tailwind CSS v4 + GSAP **Gemini Patch Desk** SPA compiled to `dist/web/` (`base: "/web/"`), with offline self-hosted `Archivo` + `IBM Plex Mono` fonts (`web/src/fonts/`).
 
 ## Key Directories
-- `bin/`: Executable CLI shim (`bin/gwmcp.js`, `bin/silence-sqlite-warning.js`).
-- `src/`: Server, MCP, aggregator, OAuth, API, and CLI TypeScript sources plus colocated `*.test.ts` suites.
-- `web/`: React/Vite M3 Expressive frontend (`web/src/components/`, `web/src/pages/`, `web/src/lib/`).
-- `docs/superpowers/specs/`: Public architecture design specs.
-- `DESIGN.md`: Material You Expressive visual direction (created before UI implementation).
+- `bin/`: Executable CLI shim (`bin/gwmcp.js`) and Node SQLite experimental warning silencer (`bin/silence-sqlite-warning.js`).
+- `src/`: Server TypeScript modules with colocated `*.test.ts` suites.
+- `web/`: Frontend SPA (`web/src/components/`, `web/src/pages/`, `web/src/lib/`, `web/src/styles/tokens.css`, `web/src/fonts/`).
+- `docs/`: Public design spec (`docs/superpowers/specs/2026-12-09-gemini-web-mcp-design.md`) and Mermaid architecture docs (`docs/architecture.md`).
+- `DESIGN.md`: Gemini Patch Desk visual direction, contrast-verified Daylight/Night Room tokens, and motion language.
 
 ## Development Commands
 ```bash
-pnpm install          # Install dependencies
+pnpm install          # Install server dependencies
+pnpm --dir web install # Install Web UI dependencies
 pnpm typecheck        # Type-check server and web TypeScript projects
-pnpm test             # Run all Node built-in test suites via tsx
-pnpm build            # Build server (dist/) and React Web UI (dist/web/)
+pnpm test             # Run all 17 Node built-in tests across 9 suites via tsx
+pnpm build            # Clean and build server (dist/) and Web UI (dist/web/)
 pnpm dev:server       # Run server in foreground watch mode
-pnpm dev:web          # Run Vite dev server proxying /api and /mcp
-node bin/gwmcp.js     # Launch detached daemon and post-launch interactive menu
+pnpm dev:web          # Run Vite dev server proxying /api, /mcp, /oauth
+node bin/gwmcp.js     # Launch detached daemon and interactive menu
 ```
 
-## Code Conventions & Quality Standards
-- **Strict TypeScript**: `"strict": true`, `"noUnusedLocals": true`, `"noUnusedParameters": true`, ESM (`"type": "module"`, `.js` import extensions in server TS). Zero `any`; use `unknown` with narrowing or explicit interfaces.
-- **Small Focused Units**: Keep modules and React components under ~250 lines. Extract pure helpers and hooks when a file grows beyond one clear responsibility.
-- **No Speculative Abstractions**: Follow YAGNI. Prefer Node.js built-ins (`node:sqlite`, `node:crypto`, `node:test`, `node:fs`) over extra dependencies.
-- **Copy & Docs**: English only in code, comments, commit messages, and public docs. Never use em dash (`\u2014`) in UI copy.
-- **Formatting & Verification**: Every code change must pass `pnpm typecheck`, `pnpm test`, and `pnpm build` before committing.
+## Code Conventions & Common Patterns
+- **Strict TypeScript**: `"strict": true`, `"noUnusedLocals": true`, `"noUnusedParameters": true`, ESM (`"type": "module"`, `.js` extensions in server imports). Zero `any`; use `unknown` with narrowing.
+- **Focused Modules**: Keep modules and React components focused on a single responsibility; extract pure helpers/definitions (e.g., `tool-definitions.ts`, `pty-helpers.ts`, `useDialogFocus.ts`) when a file grows beyond one concern.
+- **YAGNI & Built-ins First**: Prefer Node.js built-ins (`node:sqlite`, `node:crypto`, `node:test`, `node:fs`, `node:net`) over extra dependencies.
+- **UI & Copy**: English only in code, comments, commits, and public docs. Zero em dashes (`\u2014`) in UI copy or `DESIGN.md`. Destructive Web UI actions use inline two-step `ConfirmButton`.
+- **Verification Gate**: Every code change must pass `pnpm typecheck`, `pnpm test`, and `pnpm build` before committing.
 
-## Security & Protocol Invariants
-- **Gemini Schema Sanitizer**: Every tool schema returned by `tools/list` MUST pass through `sanitizeGeminiSchema()` (strips `$schema`, `additionalProperties`, `$defs`, `definitions`, `propertyNames`, `$id`, `const`, and >32-bit integer bounds).
-- **Token & Secret Hygiene**: Never log raw OAuth tokens, authorization codes, or the Owner Password. Store only SHA-256 hashes in `state.db`. Compare Owner Password using `crypto.timingSafeEqual`. Keep `auth.json` at mode `0600`.
-- **Remote Web UI Protection**: Only direct loopback requests (`127.0.0.1` / `::1` without proxy forwarding headers) bypass Web UI login. Any request arriving over a tunnel or proxy MUST authenticate with an `HttpOnly`, `SameSite=Lax` Owner Password session cookie.
-- **Clean Process Shutdown**: Stopping the daemon MUST terminate all spawned `stdio` upstream MCP children and active `run_command` process groups without leaving orphan processes.
-- **Atomic Config Writes**: Always validate `config.json` with Zod and write atomically (temp file + rename) before hot-reloading upstreams.
+## Important Files
+- `src/server.ts`: Express 5 app factory (`createApp`), server startup (`startServer`), and `--port` CLI entrypoint.
+- `src/mcp/mcp-handler.ts` & `src/mcp/tool-definitions.ts`: Fixed 6-tool `/mcp` dispatcher and sanitized schemas.
+- `src/aggregator/manager.ts`: Upstream `stdio`/`http` MCP lifecycle, stderr draining, and hot reload.
+- `src/oauth/provider.ts`: OAuth 2.1 + PKCE `S256` + 300s concurrent refresh grace.
+- `src/api/auth-middleware.ts`: Loopback vs proxied remote session cookie guard.
+- `web/src/components/SignalPatchBay.tsx`: Live SVG Bezier patch bay visualization driven by `/api/status` and `/api/servers`.
 
 ## Runtime & Tooling Preferences
-- **Node.js**: `>= 22.19` (tested on Node 24) using built-in `node:sqlite`.
+- **Node.js**: `>= 22.19` (tested on Node 24) with built-in `node:sqlite`.
 - **Package Manager**: `pnpm`.
-- **Testing**: Built-in `node:test` + `node:assert/strict` executed with `tsx` (no Jest/Vitest overhead on the server).
-- **UI Stack**: React 19 + TypeScript + Vite + Tailwind CSS + M3 Expressive tokens in `DESIGN.md`. Run `antislop` audit in AFTER mode once UI is built.
+- **Testing**: Built-in `node:test` + `node:assert/strict` run via `tsx --test --test-concurrency=1`.
 
-## Contribution & Privacy Rules
-1. **Atomic Commits**: Use Conventional Commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`). Commit cleanly after each finished task.
-2. **Clarification**: Ask before modifying behavior when requirements or scope are ambiguous.
-3. **No Private Information in Git**: Never commit credentials, OAuth tokens, passwords, emails, personal usernames, tailnet/tunnel hostnames, or `private.md`.
-4. **Clean Repository Hygiene**: Never commit local scratchpads, logs, SQLite databases, or private plans (`Plan/`, `private.md`, `.superpowers/`, `*.db`, `*.log`). `AGENTS.md` (containing only public guidelines) is the only committed agent instruction file.
+## Security & Privacy Rules
+1. **Schema Sanitizer**: Every schema returned by `tools/list` and `mcp(Action="list_tools")` MUST pass through `sanitizeGeminiSchema()`.
+2. **Secret Hygiene**: Never log or commit raw OAuth tokens, auth codes, Owner Password, emails, personal usernames, tailnet hostnames, or `private.md`. Store only SHA-256 hashes in `state.db`; keep `auth.json` at mode `0600`; compare Owner Password with `crypto.timingSafeEqual`.
+3. **Remote Auth Gate**: Only direct loopback requests (`127.0.0.1` / `::1` with zero proxy forwarding headers) bypass Web UI login. Proxied requests require an HMAC-signed `HttpOnly`, `SameSite=Lax` (`Secure` over HTTPS) cookie.
+4. **Clean Git Tree**: Keep `Plan/`, `private.md`, `.superpowers/`, `anti-slop/`, `*.db`, and `*.log` gitignored. Use Conventional Commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`).
