@@ -129,7 +129,7 @@ export function SignalPatchBay({ status, servers, onNavigate }: SignalPatchBayPr
         <div>
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="type-bus-label whitespace-nowrap">Fixed 6-Tool Surface</span>
-            <span className="font-mono text-[11px]" style={{ color: "var(--muted)" }}>
+            <span className="font-mono text-[11px] whitespace-nowrap shrink-0" style={{ color: "var(--muted)" }}>
               Select jack
             </span>
           </div>

@@ -85,9 +85,9 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
         aria-modal="true"
         aria-labelledby="server-modal-title"
         tabIndex={-1}
-        className="bay-panel w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 outline-none"
+        className="bay-panel w-full max-w-xl max-h-[88vh] flex flex-col overflow-hidden outline-none"
       >
-        <div className="flex items-center justify-between gap-4 pb-4 mb-4 border-b" style={{ borderColor: "var(--line)" }}>
+        <div className="flex items-center justify-between gap-4 px-6 pt-5 pb-4 border-b shrink-0" style={{ borderColor: "var(--line)" }}>
           <div>
             <div className="type-bus-label mb-0.5">Patch Bay Config</div>
             <h2 id="server-modal-title" className="text-xl font-bold">
@@ -99,40 +99,41 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
           </button>
         </div>
 
-        {!isEdit && (
-          <div className="flex flex-wrap gap-2 mb-5">
-            <button
-              type="button"
-              onClick={() => setMode("form")}
-              className={mode === "form" ? "btn-latch text-xs" : "btn-ghost text-xs"}
-            >
-              Guided Form
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("json")}
-              className={mode === "json" ? "btn-latch text-xs" : "btn-ghost text-xs"}
-            >
-              Paste JSON Snippet
-            </button>
-          </div>
-        )}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="flex-1 overflow-y-auto px-6 py-4 flex flex-col gap-4">
+            {!isEdit && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMode("form")}
+                  className={mode === "form" ? "btn-latch text-xs" : "btn-ghost text-xs"}
+                >
+                  Guided Form
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("json")}
+                  className={mode === "json" ? "btn-latch text-xs" : "btn-ghost text-xs"}
+                >
+                  Paste JSON Snippet
+                </button>
+              </div>
+            )}
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-4 px-4 py-3 rounded-[12px] text-sm font-medium"
-            style={{ background: "var(--danger-soft)", color: "var(--on-danger-soft)" }}
-          >
-            {error}
-          </div>
-        )}
+            {error && (
+              <div
+                role="alert"
+                className="px-4 py-3 rounded-[12px] text-sm font-medium"
+                style={{ background: "var(--danger-soft)", color: "var(--on-danger-soft)" }}
+              >
+                {error}
+              </div>
+            )}
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div>
-            <label htmlFor="srv-id" className="block text-sm font-semibold mb-1">
-              Server ID
-            </label>
+            <div>
+              <label htmlFor="srv-id" className="block text-sm font-semibold mb-1">
+                Server ID
+              </label>
             <input
               id="srv-id"
               className="bay-input font-mono"
@@ -272,8 +273,9 @@ export function ServerModal({ initial, onClose, onSave }: ServerModalProps) {
               </label>
             </>
           )}
+          </div>
 
-          <div className="flex flex-wrap justify-end gap-2 pt-3 border-t" style={{ borderColor: "var(--line)" }}>
+          <div className="flex flex-wrap justify-end gap-2 px-6 py-4 border-t shrink-0" style={{ borderColor: "var(--line)", background: "var(--surface)" }}>
             <button type="button" onClick={onClose} className="btn-ghost">
               Cancel
             </button>

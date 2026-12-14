@@ -149,17 +149,17 @@ export function OverviewPage({ onNavigate, onUnauthorized }: OverviewPageProps) 
               </div>
 
               <dl className="m-0 grid grid-cols-3 gap-2 pt-2.5 border-t sm:flex sm:flex-col sm:gap-0" style={{ borderColor: "var(--line)" }}>
-                <div className="bay-well px-2.5 py-2 sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-1.5 sm:flex sm:items-center sm:justify-between sm:gap-3">
+                <div className="rounded-[12px] border border-[var(--line)] bg-[var(--surface-low)] px-2.5 py-2 sm:bg-transparent sm:border-0 sm:rounded-none sm:px-0 sm:py-1.5 sm:flex sm:items-center sm:justify-between sm:gap-3">
                   <dt className="text-[11px] sm:text-sm truncate" style={{ color: "var(--muted)" }}>Sessions</dt>
                   <dd className="m-0 font-mono text-sm font-semibold mt-0.5 sm:mt-0">{status.activeSessions}</dd>
                 </div>
-                <div className="bay-well px-2.5 py-2 sm:bg-transparent sm:border-0 sm:border-t sm:rounded-none sm:px-0 sm:py-1.5 sm:flex sm:items-center sm:justify-between sm:gap-3" style={{ borderColor: "var(--line)" }}>
+                <div className="rounded-[12px] border border-[var(--line)] bg-[var(--surface-low)] px-2.5 py-2 sm:bg-transparent sm:border-0 sm:border-t sm:border-[var(--line)] sm:rounded-none sm:px-0 sm:py-1.5 sm:flex sm:items-center sm:justify-between sm:gap-3">
                   <dt className="text-[11px] sm:text-sm truncate" style={{ color: "var(--muted)" }}>Upstreams</dt>
                   <dd className="m-0 font-mono text-sm font-semibold mt-0.5 sm:mt-0">
                     {status.connectedUpstreams} / {status.upstreamCount}
                   </dd>
                 </div>
-                <div className="bay-well px-2.5 py-2 sm:bg-transparent sm:border-0 sm:border-t sm:rounded-none sm:px-0 sm:py-1.5 sm:flex sm:items-center sm:justify-between sm:gap-3" style={{ borderColor: "var(--line)" }}>
+                <div className="rounded-[12px] border border-[var(--line)] bg-[var(--surface-low)] px-2.5 py-2 sm:bg-transparent sm:border-0 sm:border-t sm:border-[var(--line)] sm:rounded-none sm:px-0 sm:py-1.5 sm:flex sm:items-center sm:justify-between sm:gap-3">
                   <dt className="text-[11px] sm:text-sm truncate" style={{ color: "var(--muted)" }}>PTY Tasks</dt>
                   <dd className="m-0 font-mono text-sm font-semibold mt-0.5 sm:mt-0">{status.runningTasks.length}</dd>
                 </div>
@@ -216,7 +216,11 @@ export function OverviewPage({ onNavigate, onUnauthorized }: OverviewPageProps) 
                   {status.publicMcpUrl ? "Configured" : "Unset"}
                 </span>
               </div>
-              <div className="bay-socket px-3.5 py-2.5 font-mono text-xs sm:text-sm break-all select-all">
+              <div
+                className={`bay-socket px-3.5 py-2.5 font-mono text-xs sm:text-sm ${
+                  status.publicMcpUrl ? "break-all select-all" : "break-words"
+                }`}
+              >
                 {status.publicMcpUrl || "Set Public Base URL in Settings to expose over HTTPS"}
               </div>
             </div>

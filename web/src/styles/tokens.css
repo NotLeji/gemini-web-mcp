@@ -60,6 +60,7 @@
   --on-warn-soft: #3a2200;
 
   --danger: #b42318;
+  --on-danger: #ffffff;
   --danger-soft: #fce4e2;
   --on-danger-soft: #550f0a;
 
@@ -98,6 +99,7 @@
   --on-warn-soft: #fde5b4;
 
   --danger: #ff8e87;
+  --on-danger: #240705;
   --danger-soft: #5c1410;
   --on-danger-soft: #ffe0dd;
 }
@@ -316,7 +318,7 @@ pre,
   border-radius: 8px;
   border: 1px solid var(--danger);
   background: var(--danger);
-  color: #ffffff;
+  color: var(--on-danger);
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
