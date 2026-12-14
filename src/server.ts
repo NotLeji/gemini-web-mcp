@@ -70,6 +70,12 @@ export function createApp(options: CreateAppOptions = {}): AppContext {
 
   // Bearer-protected /mcp endpoint with RFC 9728 WWW-Authenticate header
   app.use("/mcp", (req, res, next) => {
+    const startedAt = Date.now();
+    res.on("finish", () => {
+      if (res.statusCode >= 400) {
+        console.warn(`[mcp] ${req.method} ${res.statusCode} ${Date.now() - startedAt}ms`);
+      }
+    });
     const authHeader = req.header("authorization") ?? "";
     const match = authHeader.match(/^Bearer\s+(.+)$/i);
     const token = match?.[1]?.trim() ?? "";

@@ -201,9 +201,8 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
   router.post("/", async (req, res) => {
     pruneSessions();
     const incomingId = req.header("mcp-session-id")?.trim();
-    const sessionId = incomingId && incomingId.length > 0 ? incomingId : randomUUID();
+    const sessionId = incomingId && incomingId.length > 0 ? incomingId : "stateless";
     sessions.set(sessionId, Date.now());
-    res.setHeader("Mcp-Session-Id", sessionId);
 
     const config = deps.configStore.load();
     const server = new Server(
@@ -313,7 +312,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
   });
 
   router.get("/", (_req, res) => {
-    res.status(405).json({ error: "Method Not Allowed. Use POST /mcp." });
+    res.status(405).set("Allow", "POST").json({ error: "Method Not Allowed. Use POST /mcp." });
   });
 
   return {

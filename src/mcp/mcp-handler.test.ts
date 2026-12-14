@@ -50,12 +50,79 @@ describe("MCP handler & instructions", () => {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
       });
       assert.equal(res.status, 200);
+      assert.equal(
+        res.headers.get("mcp-session-id"),
+        null,
+        "stateless /mcp must not emit Mcp-Session-Id response header",
+      );
       const text = await res.text();
       assert.match(text, /"read_file"/);
       assert.match(text, /"mcp"/);
       assert.match(text, /"readOnlyHint":true/);
       assert.match(text, /Always reply in English/);
       assert.ok(mcp.getActiveSessionCount() >= 1);
+
+      // GET /mcp returns 405 with Allow: POST
+      const getRes = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "GET" });
+      assert.equal(getRes.status, 405);
+      assert.equal(getRes.headers.get("allow"), "POST");
+
+      // Stateless run_command + manage_task without Mcp-Session-Id shares stable session key
+      const startRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "run_command", arguments: { CommandLine: "sleep 15", WaitMsBeforeAsync: 100, IsDaemon: true } },
+        }),
+      });
+      assert.equal(startRes.status, 200);
+      assert.equal(startRes.headers.get("mcp-session-id"), null);
+      const startBody = (await startRes.json()) as { result: { content: Array<{ text?: string }> } };
+      const taskId = startBody.result.content[0]?.text?.match(/TaskId:\s*(\S+)/)?.[1];
+      assert.ok(taskId, "expected TaskId from daemon run_command");
+
+      const killRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "manage_task", arguments: { Action: "kill", TaskId: taskId } },
+        }),
+      });
+      assert.equal(killRes.status, 200);
+      const killBody = (await killRes.json()) as { result: { content: Array<{ text?: string }>; isError?: boolean } };
+      assert.equal(killBody.result.isError, undefined);
+      assert.match(killBody.result.content[0]?.text ?? "", /CANCELED/i);
+
+      // 7 parallel stateless read_file calls all succeed with HTTP 200 and no Mcp-Session-Id
+      const parallelResults = await Promise.all(
+        Array.from({ length: 7 }, (_, i) =>
+          fetch(`http://127.0.0.1:${port}/mcp`, {
+            method: "POST",
+            headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 10 + i,
+              method: "tools/call",
+              params: { name: "read_file", arguments: { Path: instrFile } },
+            }),
+          }).then(async (r) => ({
+            status: r.status,
+            sessionHeader: r.headers.get("mcp-session-id"),
+            body: await r.text(),
+          })),
+        ),
+      );
+      for (const item of parallelResults) {
+        assert.equal(item.status, 200);
+        assert.equal(item.sessionHeader, null);
+        assert.match(item.body, /Always reply in English/);
+      }
     } finally {
       server.close();
       await runner.shutdownAll();
