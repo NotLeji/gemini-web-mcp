@@ -131,6 +131,62 @@ describe("MCP handler & instructions", () => {
     }
   });
 
+  it("caps initialize instructions payload size even with large GEMINI.md and many skills", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gwmcp-mcp-cap-"));
+    const instrFile = join(dir, "GEMINI.md");
+    const skillsDir = join(dir, "skills");
+    writeFileSync(instrFile, "Rule line: always verify before claiming.\n".repeat(500), "utf8");
+    const { mkdirSync } = await import("node:fs");
+    for (let i = 0; i < 80; i++) {
+      const sDir = join(skillsDir, `skill-${i}`);
+      mkdirSync(sDir, { recursive: true });
+      writeFileSync(
+        join(sDir, "SKILL.md"),
+        `---\nname: skill-${i}\ndescription: ${"Long skill description text ".repeat(20)}\n---\nBody`,
+        "utf8",
+      );
+    }
+    const configStore = new ConfigStore(dir);
+    configStore.save({
+      ...configStore.load(),
+      instructionsFile: instrFile,
+      skillDirs: [skillsDir],
+    });
+    const db = new StateDb(configStore.paths.dbFile);
+    const runner = new CommandRunner(() => configStore.load());
+    const manager = new UpstreamManager({});
+    const mcp = createMcpHandler({ configStore, db, commandRunner: runner, upstreamManager: manager });
+    const app = express();
+    app.use(express.json());
+    app.use("/mcp", mcp.router);
+
+    const server = await new Promise<import("node:http").Server>((res) => {
+      const s = app.listen(0, "127.0.0.1", () => res(s));
+    });
+    const port = (server.address() as import("node:net").AddressInfo).port;
+    try {
+      const initRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+        }),
+      });
+      assert.equal(initRes.status, 200);
+      const text = await initRes.text();
+      assert.ok(text.length < 8_000, `initialize response too large: ${text.length} bytes`);
+      assert.match(text, /always verify before claiming/);
+    } finally {
+      server.close();
+      await runner.shutdownAll();
+      await manager.closeAll();
+      db.close();
+    }
+  });
+
   it("enforces command guard, logs audit verdicts, and applies rolling read budget", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gwmcp-mcp-guard-"));
     const bigFile = join(dir, "big.txt");

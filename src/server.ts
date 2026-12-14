@@ -71,10 +71,12 @@ export function createApp(options: CreateAppOptions = {}): AppContext {
   // Bearer-protected /mcp endpoint with RFC 9728 WWW-Authenticate header
   app.use("/mcp", (req, res, next) => {
     const startedAt = Date.now();
+    const rpcMethod =
+      req.body && typeof req.body === "object" && "method" in req.body
+        ? String((req.body as { method?: unknown }).method ?? "-")
+        : "-";
     res.on("finish", () => {
-      if (res.statusCode >= 400) {
-        console.warn(`[mcp] ${req.method} ${res.statusCode} ${Date.now() - startedAt}ms`);
-      }
+      console.log(`[mcp] ${req.method} ${rpcMethod} ${res.statusCode} ${Date.now() - startedAt}ms`);
     });
     const authHeader = req.header("authorization") ?? "";
     const match = authHeader.match(/^Bearer\s+(.+)$/i);
@@ -156,6 +158,9 @@ export async function startServer(options: CreateAppOptions = {}): Promise<{
     const srv = ctx.app.listen(listenPort, host, () => resolveServer(srv));
     srv.on("error", rejectServer);
   });
+  // Keep sockets alive longer than reverse-proxy pools (Tailscale Funnel / Cloudflare)
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
   const boundPort = (server.address() as AddressInfo).port;
 
   const handleSignal = () => {

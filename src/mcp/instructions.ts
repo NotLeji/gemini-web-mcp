@@ -30,7 +30,25 @@ function parseSkillFrontmatter(content: string): { name?: string; description?: 
   return { name, description };
 }
 
+const SKILL_CACHE_TTL_MS = 30_000;
+const skillCache = new Map<
+  string,
+  { expiresAt: number; skills: Array<{ name: string; description: string; path: string }> }
+>();
+
+function capSection(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const suffix = "\n...[truncated]";
+  return `${text.slice(0, Math.max(0, maxChars - suffix.length))}${suffix}`;
+}
+
 export function discoverSkills(skillDirs: string[]): Array<{ name: string; description: string; path: string }> {
+  const cacheKey = skillDirs.join("\0");
+  const now = Date.now();
+  const cached = skillCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.skills;
+  }
   const skills: Array<{ name: string; description: string; path: string }> = [];
   for (const rawDir of skillDirs) {
     const dir = expandHome(rawDir);
@@ -50,30 +68,30 @@ export function discoverSkills(skillDirs: string[]): Array<{ name: string; descr
       // Skip unreadable skill directory
     }
   }
+  skillCache.set(cacheKey, { expiresAt: now + SKILL_CACHE_TTL_MS, skills });
   return skills;
 }
 
 export function buildInstructions(config: AppConfig, manager: UpstreamManager): string {
   const sections: string[] = [];
 
-  if (config.instructionsFile) {
-    const filePath = expandHome(config.instructionsFile);
-    if (existsSync(filePath)) {
-      try {
-        const content = readFileSync(filePath, "utf8").trim();
-        if (content) {
-          sections.push(content);
-        }
-      } catch {
-        // Ignore unreadable instructions file
-      }
-    }
-  }
-
+  const rulesText = readSafeTextFile(config.instructionsFile);
   const skills = discoverSkills(config.skillDirs);
-  if (skills.length > 0) {
-    const lines = skills.map((s) => `- ${s.name} (${s.path})${s.description ? `: ${s.description}` : ""}`);
-    sections.push(`## Available Skills\n${lines.join("\n")}`);
+  const skillsBlock =
+    skills.length > 0
+      ? `## Available Skills\n${skills.map((s) => `- ${s.name}: ${s.path}`).join("\n")}`
+      : "";
+
+  if (rulesText && skillsBlock) {
+    const budget = config.context.maxRulesChars;
+    const skillBudget = Math.min(skillsBlock.length, Math.max(240, Math.floor(budget * 0.45)));
+    const rulesBudget = Math.max(200, budget - skillBudget - 2);
+    sections.push(capSection(rulesText, rulesBudget));
+    sections.push(capSection(skillsBlock, skillBudget));
+  } else if (rulesText) {
+    sections.push(capSection(rulesText, config.context.maxRulesChars));
+  } else if (skillsBlock) {
+    sections.push(capSection(skillsBlock, config.context.maxRulesChars));
   }
 
   const servers = manager.listServers();
@@ -82,7 +100,10 @@ export function buildInstructions(config: AppConfig, manager: UpstreamManager): 
       (s) => `- ${s.id} [${s.transport}, ${s.status}]${s.description ? `: ${s.description}` : ""}`,
     );
     sections.push(
-      `## Connected Upstream MCP Servers\nUse the \`mcp\` tool with Action="list_tools" and Action="call_tool" to access these servers:\n${lines.join("\n")}`,
+      capSection(
+        `## Connected Upstream MCP Servers\nUse the \`mcp\` tool with Action="list_tools" and Action="call_tool" to access these servers:\n${lines.join("\n")}`,
+        config.context.maxMcpChars,
+      ),
     );
   }
 

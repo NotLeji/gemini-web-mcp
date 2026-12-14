@@ -205,11 +205,15 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
     sessions.set(sessionId, Date.now());
 
     const config = deps.configStore.load();
+    const rpcMethod =
+      req.body && typeof req.body === "object" && "method" in req.body
+        ? String((req.body as { method?: unknown }).method ?? "")
+        : "";
     const server = new Server(
       { name: "gemini-web-mcp", version: "0.1.0" },
       {
         capabilities: { tools: {} },
-        instructions: buildInstructions(config, deps.upstreamManager),
+        instructions: rpcMethod === "initialize" ? buildInstructions(config, deps.upstreamManager) : undefined,
       },
     );
 
