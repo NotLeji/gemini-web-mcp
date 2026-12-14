@@ -38,4 +38,46 @@ describe("CommandRunner", () => {
     await assert.rejects(() => runner.manageTask("s1", { Action: "send_input", TaskId: taskId, Input: "hello\n" }));
     await runner.shutdownAll();
   });
+
+  it("strips secret env vars and injects safe git env when stripSecretEnv is enabled", async () => {
+    const prevSecret = process.env.TEST_DUMMY_API_KEY;
+    const prevGwmcpSecret = process.env.GWMCP_SECRET_CHECK;
+    process.env.TEST_DUMMY_API_KEY = "super-secret-value";
+    process.env.GWMCP_SECRET_CHECK = "internal-secret";
+    try {
+      const runner = new CommandRunner(() => ({
+        defaultCwd: process.cwd(),
+        holdMs: 5000,
+        maxOutputBytes: 4096,
+        stripSecretEnv: true,
+      }));
+      const out = await runner.runCommand("s1", {
+        CommandLine:
+          'node -e "console.log(\'API=\' + (process.env.TEST_DUMMY_API_KEY || \'EMPTY\') + \' INT=\' + (process.env.GWMCP_SECRET_CHECK || \'EMPTY\') + \' GW=\' + (process.env.GWMCP || \'\') + \' GITC=\' + (process.env.GIT_CONFIG_COUNT || \'\'))"',
+      });
+      assert.match(out, /API=EMPTY/);
+      assert.match(out, /INT=EMPTY/);
+      assert.match(out, /GW=1/);
+      assert.match(out, /GITC=[2-9]/);
+      await runner.shutdownAll();
+
+      const runnerAllow = new CommandRunner(() => ({
+        defaultCwd: process.cwd(),
+        holdMs: 5000,
+        maxOutputBytes: 4096,
+        stripSecretEnv: false,
+      }));
+      const outAllow = await runnerAllow.runCommand("s1", {
+        CommandLine:
+          'node -e "console.log(\'API=\' + (process.env.TEST_DUMMY_API_KEY || \'EMPTY\'))"',
+      });
+      assert.match(outAllow, /API=super-secret-value/);
+      await runnerAllow.shutdownAll();
+    } finally {
+      if (prevSecret === undefined) delete process.env.TEST_DUMMY_API_KEY;
+      else process.env.TEST_DUMMY_API_KEY = prevSecret;
+      if (prevGwmcpSecret === undefined) delete process.env.GWMCP_SECRET_CHECK;
+      else process.env.GWMCP_SECRET_CHECK = prevGwmcpSecret;
+    }
+  });
 });

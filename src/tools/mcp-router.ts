@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UpstreamManager } from "../aggregator/manager.js";
 import type { ToolResultBlock } from "./file-tools.js";
+import { cutMiddleUtf8 } from "./truncate.js";
 
 export interface McpRouterArgs {
   Action: "list_servers" | "list_tools" | "call_tool";
@@ -14,16 +15,19 @@ export interface McpRouterArgs {
 }
 
 function capTextBlock(text: string, maxBytes: number): string {
-  const buf = Buffer.from(text, "utf8");
-  if (buf.length <= maxBytes) {
+  const totalBytes = Buffer.byteLength(text, "utf8");
+  if (totalBytes <= maxBytes) {
     return text;
   }
   const spillDir = join(tmpdir(), "gwmcp-logs");
   mkdirSync(spillDir, { recursive: true });
   const spillPath = join(spillDir, `upstream-${randomBytes(4).toString("hex")}.txt`);
   writeFileSync(spillPath, text, "utf8");
-  const preview = buf.subarray(0, maxBytes).toString("utf8");
-  return `${preview}\n\n[Truncated ${buf.length - maxBytes} bytes. Full output saved to: ${spillPath}]`;
+  return cutMiddleUtf8(
+    text,
+    maxBytes,
+    `... [Truncated ${totalBytes - maxBytes} bytes. Full output saved to: ${spillPath}] ...`,
+  );
 }
 
 export async function executeMcpRouterWithStatus(

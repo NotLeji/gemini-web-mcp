@@ -3,12 +3,14 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sanitizeCommandEnv, withSafeGit } from "../security/env.js";
 import { capOutput, PTY_SHIM } from "./pty-helpers.js";
 
 export interface CommandRunnerOptions {
   defaultCwd: string;
   holdMs: number;
   maxOutputBytes: number;
+  stripSecretEnv?: boolean;
 }
 
 export interface RunningTaskSummary {
@@ -53,17 +55,20 @@ export class CommandRunner {
     const logFile = join(this.logDir, `${taskId}.log`);
     writeFileSync(logFile, "", "utf8");
 
+    const childEnv = withSafeGit(sanitizeCommandEnv(process.env, opts.stripSecretEnv ?? true));
+
     const child = this.hasPython3
       ? spawn("python3", ["-u", "-c", PTY_SHIM, args.CommandLine], {
           cwd,
           detached: true,
           stdio: ["pipe", "pipe", "pipe"],
-          env: { ...process.env, TERM: "xterm-256color" },
+          env: childEnv,
         })
       : spawn(process.env.SHELL || "/bin/sh", ["-c", args.CommandLine], {
           cwd,
           detached: true,
           stdio: ["pipe", "pipe", "pipe"],
+          env: childEnv,
         });
 
     let resolveDone!: () => void;

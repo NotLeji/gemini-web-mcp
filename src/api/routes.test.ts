@@ -54,6 +54,52 @@ describe("web auth middleware & Express server", () => {
         headers: { "x-forwarded-for": "198.51.100.7", cookie: "bad=%ZZ; gwmcp_session=%E0%A4%A" },
       });
       assert.equal(malformed.status, 401);
+
+      // GET /api/settings redacts ownerToken and exposes commandGuard + context
+      const getSettingsRes = await fetch(`${base}/api/settings`);
+      assert.equal(getSettingsRes.status, 200);
+      const settingsJson = (await getSettingsRes.json()) as Record<string, unknown>;
+      assert.equal("ownerToken" in settingsJson, false, "GET /api/settings must not expose ownerToken");
+      assert.equal(settingsJson.ownerTokenPresent, true);
+      assert.equal((settingsJson.commandGuard as Record<string, unknown>)?.mode, "enforce");
+      assert.equal((settingsJson.context as Record<string, unknown>)?.injectInDescriptions, true);
+
+      // PUT /api/settings persists commandGuard + context and stays redacted
+      const putSettingsRes = await fetch(`${base}/api/settings`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          commandGuard: {
+            mode: "audit",
+            stripSecretEnv: false,
+            denyRules: ["docker system prune"],
+            allowRules: ["git push --force-with-lease"],
+          },
+          context: {
+            injectInDescriptions: false,
+            recentActionsCount: 5,
+            readBudgetSoftChars: 80_000,
+            readBudgetHardChars: 160_000,
+          },
+        }),
+      });
+      assert.equal(putSettingsRes.status, 200);
+      const putJson = (await putSettingsRes.json()) as Record<string, unknown>;
+      assert.equal("ownerToken" in putJson, false, "PUT /api/settings must not expose ownerToken");
+      assert.equal(putJson.ownerTokenPresent, true);
+      assert.equal((putJson.commandGuard as Record<string, unknown>)?.mode, "audit");
+      assert.equal((putJson.context as Record<string, unknown>)?.recentActionsCount, 5);
+
+      const reloadedRes = await fetch(`${base}/api/settings`);
+      const reloadedJson = (await reloadedRes.json()) as Record<string, unknown>;
+      assert.deepEqual((reloadedJson.commandGuard as Record<string, unknown>)?.denyRules, ["docker system prune"]);
+      assert.equal((reloadedJson.context as Record<string, unknown>)?.injectInDescriptions, false);
+
+      // Rotate endpoint still returns newly minted token once
+      const rotateRes = await fetch(`${base}/api/auth/rotate-owner-token`, { method: "POST" });
+      assert.equal(rotateRes.status, 200);
+      const rotateJson = (await rotateRes.json()) as { ownerToken?: string };
+      assert.ok(typeof rotateJson.ownerToken === "string" && rotateJson.ownerToken.length >= 16);
     } finally {
       server.closeAllConnections();
       server.close();

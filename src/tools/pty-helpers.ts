@@ -1,3 +1,5 @@
+import { cutMiddleUtf8 } from "./truncate.js";
+
 const ANSI_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\))/g;
 
 export const PTY_SHIM = `
@@ -51,12 +53,13 @@ export function stripAnsi(input: string): string {
 
 export function capOutput(raw: string, maxBytes: number, logFile: string): string {
   const clean = stripAnsi(raw);
-  const buf = Buffer.from(clean, "utf8");
-  if (buf.length <= maxBytes) {
+  const totalBytes = Buffer.byteLength(clean, "utf8");
+  if (totalBytes <= maxBytes) {
     return clean;
   }
-  const half = Math.floor(maxBytes / 2);
-  const head = buf.subarray(0, half).toString("utf8");
-  const tail = buf.subarray(buf.length - half).toString("utf8");
-  return `${head}\n... [truncated ${buf.length - maxBytes} bytes; full log: ${logFile}] ...\n${tail}`;
+  return cutMiddleUtf8(
+    clean,
+    maxBytes,
+    `... [truncated ${totalBytes - maxBytes} bytes; full log: ${logFile}] ...`,
+  );
 }

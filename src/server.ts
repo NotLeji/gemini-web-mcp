@@ -50,7 +50,12 @@ export function createApp(options: CreateAppOptions = {}): AppContext {
   const oauth = new OAuthService(db, configStore);
   const commandRunner = new CommandRunner(() => {
     const cfg = configStore.load();
-    return { defaultCwd: cfg.defaultCwd, holdMs: cfg.holdMs, maxOutputBytes: cfg.maxOutputBytes };
+    return {
+      defaultCwd: cfg.defaultCwd,
+      holdMs: cfg.holdMs,
+      maxOutputBytes: cfg.maxOutputBytes,
+      stripSecretEnv: cfg.commandGuard.stripSecretEnv,
+    };
   });
   const upstreamManager = new UpstreamManager(initialConfig.mcpServers);
   const mcpHandler = createMcpHandler({ configStore, db, commandRunner, upstreamManager });

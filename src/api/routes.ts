@@ -1,5 +1,10 @@
 import { Router } from "express";
-import { UpstreamServerSchema } from "../config/schema.js";
+import {
+  CommandGuardConfigSchema,
+  ContextConfigSchema,
+  UpstreamServerSchema,
+  type AppConfig,
+} from "../config/schema.js";
 import type { ConfigStore } from "../config/store.js";
 import type { StateDb } from "../db/state-db.js";
 import type { UpstreamManager } from "../aggregator/manager.js";
@@ -188,26 +193,38 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     });
   });
 
+  const toSettingsResponse = (cfg: AppConfig) => ({
+    port: cfg.port,
+    host: cfg.host,
+    publicBaseUrl: cfg.publicBaseUrl,
+    defaultCwd: cfg.defaultCwd,
+    holdMs: cfg.holdMs,
+    maxOutputBytes: cfg.maxOutputBytes,
+    maxUpstreamOutputBytes: cfg.maxUpstreamOutputBytes,
+    instructionsFile: cfg.instructionsFile,
+    skillDirs: cfg.skillDirs,
+    commandGuard: cfg.commandGuard,
+    context: cfg.context,
+    ownerTokenPresent: Boolean(deps.configStore.getOwnerToken()),
+  });
+
   router.get("/settings", (_req, res) => {
     const cfg = deps.configStore.load();
-    res.json({
-      port: cfg.port,
-      host: cfg.host,
-      publicBaseUrl: cfg.publicBaseUrl,
-      defaultCwd: cfg.defaultCwd,
-      holdMs: cfg.holdMs,
-      maxOutputBytes: cfg.maxOutputBytes,
-      maxUpstreamOutputBytes: cfg.maxUpstreamOutputBytes,
-      instructionsFile: cfg.instructionsFile,
-      skillDirs: cfg.skillDirs,
-      ownerToken: deps.configStore.getOwnerToken(),
-    });
+    res.json(toSettingsResponse(cfg));
   });
 
   router.put("/settings", (req, res) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const current = deps.configStore.load();
+      const nextCommandGuard =
+        body.commandGuard && typeof body.commandGuard === "object"
+          ? CommandGuardConfigSchema.parse({ ...current.commandGuard, ...body.commandGuard })
+          : current.commandGuard;
+      const nextContext =
+        body.context && typeof body.context === "object"
+          ? ContextConfigSchema.parse({ ...current.context, ...body.context })
+          : current.context;
       const saved = deps.configStore.save({
         ...current,
         port: typeof body.port === "number" ? body.port : current.port,
@@ -225,11 +242,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         skillDirs: Array.isArray(body.skillDirs)
           ? body.skillDirs.filter((s): s is string => typeof s === "string")
           : current.skillDirs,
+        commandGuard: nextCommandGuard,
+        context: nextContext,
       });
-      res.json({
-        ...saved,
-        ownerToken: deps.configStore.getOwnerToken(),
-      });
+      res.json(toSettingsResponse(saved));
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : "Invalid settings" });
     }
