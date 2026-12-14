@@ -58,6 +58,25 @@ export interface ActivityEntry {
   resultPreview: string;
 }
 
+export interface CommandGuardSettings {
+  mode: "enforce" | "audit" | "off";
+  stripSecretEnv: boolean;
+  denyRules: string[];
+  allowRules: string[];
+}
+
+export interface ContextSettings {
+  injectInDescriptions: boolean;
+  maxRulesChars: number;
+  maxMcpChars: number;
+  activeWorkFile: string;
+  maxActiveWorkChars: number;
+  recentActionsCount: number;
+  readBudgetWindowMs: number;
+  readBudgetSoftChars: number;
+  readBudgetHardChars: number;
+}
+
 export interface SettingsPayload {
   port: number;
   host: string;
@@ -68,7 +87,9 @@ export interface SettingsPayload {
   maxUpstreamOutputBytes: number;
   instructionsFile: string;
   skillDirs: string[];
-  ownerToken: string;
+  commandGuard: CommandGuardSettings;
+  context: ContextSettings;
+  ownerTokenPresent: boolean;
 }
 
 export interface OAuthClientItem {
