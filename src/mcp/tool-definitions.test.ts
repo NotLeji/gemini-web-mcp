@@ -177,4 +177,33 @@ describe("buildExposedToolDefinitions", () => {
     assert.ok(readDesc.length < 1500, `read_file description should respect caps, got ${readDesc.length}`);
     assert.ok(mcpDesc.length < 900, `mcp description should respect cap, got ${mcpDesc.length}`);
   });
+
+  it("preserves [Skills] index even when instructionsFile exceeds maxRulesChars", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gwmcp-td-starve-"));
+    const rulesFile = join(dir, "GEMINI.md");
+    const skillsDir = join(dir, "skills");
+    mkdirSync(join(skillsDir, "critical-skill"), { recursive: true });
+    writeFileSync(rulesFile, "Rule line\n".repeat(1000), "utf8");
+    writeFileSync(
+      join(skillsDir, "critical-skill", "SKILL.md"),
+      "---\nname: critical-skill\ndescription: Must survive\n---\n",
+      "utf8",
+    );
+
+    const cfg = AppConfigSchema.parse({
+      instructionsFile: rulesFile,
+      skillDirs: [skillsDir],
+      context: {
+        injectInDescriptions: true,
+        maxRulesChars: 1200,
+      },
+    });
+    const manager = new UpstreamManager({});
+    const tools = buildExposedToolDefinitions(cfg, manager, []);
+    const readDesc = tools.find((t) => t.name === "read_file")!.description;
+
+    assert.match(readDesc, /\[Rules\]/);
+    assert.match(readDesc, /\[Skills - read SKILL\.md on demand\]/);
+    assert.match(readDesc, /critical-skill:/);
+  });
 });

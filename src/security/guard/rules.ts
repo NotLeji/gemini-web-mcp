@@ -31,6 +31,8 @@ export const SHELL_INTERPRETERS = new Set([
   "node",
   "perl",
   "ruby",
+  "source",
+  ".",
 ]);
 
 export const SCRIPT_EXEC_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
@@ -89,15 +91,27 @@ export function unwrapCommandWords(words: Word[]): Word[] {
     const rest = current.slice(1);
 
     if (head === "rtk") {
-      if (rest[0]?.text === "proxy") {
-        current = rest.slice(1);
-      } else {
-        current = stripFlagsWithValues(rest, new Set(["-c", "--config"]));
-      }
+      const afterFlags = stripFlagsWithValues(rest, new Set(["-c", "--config"]));
+      current = afterFlags[0]?.text === "proxy" ? afterFlags.slice(1) : afterFlags;
       continue;
     }
     if (head === "env") {
-      current = stripFlagsWithValues(rest, new Set(["-u", "--unset", "-C", "--chdir", "-S"]));
+      // Preserve env -S / --split-string so classify.ts can recursively parse its command string
+      const hasSplitString = rest.some(
+        (w) =>
+          w.text === "-S" ||
+          w.text === "--split-string" ||
+          w.text.startsWith("--split-string=") ||
+          (w.text.startsWith("-") && !w.text.startsWith("--") && w.text.includes("S")),
+      );
+      if (hasSplitString) {
+        break;
+      }
+      current = stripFlagsWithValues(rest, new Set(["-u", "--unset", "-C", "--chdir"]));
+      continue;
+    }
+    if (head === "exec") {
+      current = stripFlagsWithValues(rest, new Set(["-a"]));
       continue;
     }
     if (head === "nice") {
@@ -203,6 +217,7 @@ function checkGit(args: Word[]): BuiltinMatch | undefined {
     for (const arg of subArgs) {
       if (
         arg === "-f" ||
+        (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("f")) ||
         arg === "--force" ||
         arg === "--force-with-lease" ||
         arg.startsWith("--force-with-lease=") ||
@@ -271,7 +286,7 @@ function checkGit(args: Word[]): BuiltinMatch | undefined {
 
 export function matchBuiltinCommand(
   unwrapped: Word[],
-  cmd: SimpleCommand,
+  _cmd: SimpleCommand,
   containsSubDownloader: boolean,
 ): BuiltinMatch | undefined {
   if (unwrapped.length === 0) {
@@ -306,14 +321,11 @@ export function matchBuiltinCommand(
     return checkGit(args);
   }
 
-  if (SHELL_INTERPRETERS.has(head)) {
-    const hasHereString = cmd.redirects.some((r) => r.op === "<<<");
-    if (hasHereString && containsSubDownloader) {
-      return {
-        rule: "download-to-shell",
-        reason: `Executing downloaded content via ${head} <<< is blocked.`,
-      };
-    }
+  if ((SHELL_INTERPRETERS.has(head) || head === "eval") && containsSubDownloader) {
+    return {
+      rule: "download-to-shell",
+      reason: `Executing downloaded content directly via "${head}" is blocked.`,
+    };
   }
 
   return undefined;

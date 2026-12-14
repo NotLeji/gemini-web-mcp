@@ -44,11 +44,19 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
   const [skillDirsText, setSkillDirsText] = useState("");
   const [denyRulesText, setDenyRulesText] = useState("");
   const [allowRulesText, setAllowRulesText] = useState("");
+  const [holdMsText, setHoldMsText] = useState("45000");
+  const [recentActionsText, setRecentActionsText] = useState("8");
+  const [softBudgetText, setSoftBudgetText] = useState("120000");
+  const [hardBudgetText, setHardBudgetText] = useState("250000");
 
   const syncTextBuffers = (s: SettingsPayload) => {
     setSkillDirsText(s.skillDirs.join("\n"));
     setDenyRulesText(s.commandGuard.denyRules.join("\n"));
     setAllowRulesText(s.commandGuard.allowRules.join("\n"));
+    setHoldMsText(String(s.holdMs));
+    setRecentActionsText(String(s.context.recentActionsCount));
+    setSoftBudgetText(String(s.context.readBudgetSoftChars));
+    setHardBudgetText(String(s.context.readBudgetHardChars));
   };
 
   const load = useCallback(async () => {
@@ -79,18 +87,42 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
     setActionError(null);
     setSaving(true);
     try {
+      const parseIntField = (raw: string, fallback: number, min: number, max: number): number => {
+        const n = Number(raw.trim());
+        if (!Number.isFinite(n) || raw.trim() === "") return fallback;
+        return Math.max(min, Math.min(max, Math.round(n)));
+      };
+      const holdMs = parseIntField(holdMsText, settings.holdMs, 1000, 300_000);
+      const recentActionsCount = parseIntField(recentActionsText, settings.context.recentActionsCount, 0, 20);
+      const readBudgetSoftChars = parseIntField(
+        softBudgetText,
+        settings.context.readBudgetSoftChars,
+        10_000,
+        1_000_000,
+      );
+      const readBudgetHardChars = parseIntField(
+        hardBudgetText,
+        settings.context.readBudgetHardChars,
+        20_000,
+        2_000_000,
+      );
       const updated = await api.saveSettings({
         publicBaseUrl: settings.publicBaseUrl,
         defaultCwd: settings.defaultCwd,
         instructionsFile: settings.instructionsFile,
-        holdMs: settings.holdMs,
+        holdMs,
         skillDirs: parseLines(skillDirsText),
         commandGuard: {
           ...settings.commandGuard,
           denyRules: parseLines(denyRulesText),
           allowRules: parseLines(allowRulesText),
         },
-        context: settings.context,
+        context: {
+          ...settings.context,
+          recentActionsCount,
+          readBudgetSoftChars,
+          readBudgetHardChars,
+        },
       });
       setSettings(updated);
       syncTextBuffers(updated);
@@ -238,8 +270,8 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
                       min={1000}
                       max={300000}
                       className="bay-input font-mono"
-                      value={settings.holdMs}
-                      onChange={(e) => setSettings({ ...settings, holdMs: Number(e.target.value) || 45000 })}
+                      value={holdMsText}
+                      onChange={(e) => setHoldMsText(e.target.value)}
                     />
                   </div>
                 </div>
@@ -436,16 +468,8 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
                       min={0}
                       max={20}
                       className="bay-input font-mono"
-                      value={settings.context.recentActionsCount}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          context: {
-                            ...settings.context,
-                            recentActionsCount: Math.max(0, Math.min(20, Number(e.target.value) || 0)),
-                          },
-                        })
-                      }
+                      value={recentActionsText}
+                      onChange={(e) => setRecentActionsText(e.target.value)}
                     />
                   </div>
                   <div>
@@ -459,16 +483,8 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
                       max={1000000}
                       step={10000}
                       className="bay-input font-mono"
-                      value={settings.context.readBudgetSoftChars}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          context: {
-                            ...settings.context,
-                            readBudgetSoftChars: Number(e.target.value) || 120000,
-                          },
-                        })
-                      }
+                      value={softBudgetText}
+                      onChange={(e) => setSoftBudgetText(e.target.value)}
                     />
                   </div>
                   <div>
@@ -482,16 +498,8 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
                       max={2000000}
                       step={10000}
                       className="bay-input font-mono"
-                      value={settings.context.readBudgetHardChars}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          context: {
-                            ...settings.context,
-                            readBudgetHardChars: Number(e.target.value) || 250000,
-                          },
-                        })
-                      }
+                      value={hardBudgetText}
+                      onChange={(e) => setHardBudgetText(e.target.value)}
                     />
                   </div>
                 </div>

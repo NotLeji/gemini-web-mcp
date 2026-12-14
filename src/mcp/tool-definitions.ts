@@ -155,18 +155,23 @@ export const EXPOSED_TOOL_DEFINITIONS: readonly ExposedToolDefinition[] = [
 function buildReadFileSuffix(config: AppConfig): string {
   const parts: string[] = [];
 
-  const rulesChunks: string[] = [];
   const rulesText = readSafeTextFile(config.instructionsFile);
-  if (rulesText) {
-    rulesChunks.push(`[Rules]\n${rulesText}`);
-  }
   const skills = discoverSkills(config.skillDirs);
-  if (skills.length > 0) {
-    const skillLines = skills.map((s) => `- ${s.name}: ${s.path}`).join("\n");
-    rulesChunks.push(`[Skills - read SKILL.md on demand]\n${skillLines}`);
-  }
-  if (rulesChunks.length > 0) {
-    parts.push(capChars(rulesChunks.join("\n\n"), config.context.maxRulesChars));
+  const rulesBlock = rulesText ? `[Rules]\n${rulesText}` : "";
+  const skillsBlock =
+    skills.length > 0
+      ? `[Skills - read SKILL.md on demand]\n${skills.map((s) => `- ${s.name}: ${s.path}`).join("\n")}`
+      : "";
+
+  if (rulesBlock && skillsBlock) {
+    const budget = config.context.maxRulesChars;
+    const skillBudget = Math.min(skillsBlock.length, Math.max(240, Math.floor(budget * 0.45)));
+    const rulesBudget = Math.max(200, budget - skillBudget - 2);
+    parts.push(`${capChars(rulesBlock, rulesBudget)}\n\n${capChars(skillsBlock, skillBudget)}`);
+  } else if (rulesBlock) {
+    parts.push(capChars(rulesBlock, config.context.maxRulesChars));
+  } else if (skillsBlock) {
+    parts.push(capChars(skillsBlock, config.context.maxRulesChars));
   }
 
   const activeWork = readSafeTextFile(config.context.activeWorkFile);

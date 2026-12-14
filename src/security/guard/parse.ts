@@ -276,16 +276,98 @@ class Parser {
     let assignName: string | undefined;
     const vars: string[] = [];
 
+    const decodeAnsiC = (): string => {
+      // Called when current position is at $'
+      this.pos += 2;
+      let out = "";
+      while (this.pos < this.src.length) {
+        const ch = this.peek();
+        if (ch === "'") {
+          this.pos++;
+          return out;
+        }
+        if (ch === "\\") {
+          const esc = this.peek(1);
+          if (esc === "") {
+            throw new Unparseable("unclosed $' quote");
+          }
+          this.pos += 2;
+          if (esc === "n") out += "\n";
+          else if (esc === "r") out += "\r";
+          else if (esc === "t") out += "\t";
+          else if (esc === "a") out += "\x07";
+          else if (esc === "b") out += "\b";
+          else if (esc === "e" || esc === "E") out += "\x1b";
+          else if (esc === "f") out += "\f";
+          else if (esc === "v") out += "\v";
+          else if (esc === "x") {
+            const m = /^[0-9A-Fa-f]{1,2}/.exec(this.src.slice(this.pos));
+            if (m) {
+              out += String.fromCharCode(Number.parseInt(m[0], 16));
+              this.pos += m[0].length;
+            } else {
+              out += "\\x";
+            }
+          } else if (esc === "u" || esc === "U") {
+            const maxDigits = esc === "u" ? 4 : 8;
+            const m = new RegExp(`^[0-9A-Fa-f]{1,${maxDigits}}`).exec(this.src.slice(this.pos));
+            if (m) {
+              out += String.fromCodePoint(Number.parseInt(m[0], 16));
+              this.pos += m[0].length;
+            } else {
+              out += `\\${esc}`;
+            }
+          } else if (/[0-7]/.test(esc)) {
+            const m = /^[0-7]{0,2}/.exec(this.src.slice(this.pos));
+            const oct = esc + (m?.[0] ?? "");
+            out += String.fromCharCode(Number.parseInt(oct, 8) & 0xff);
+            this.pos += m?.[0]?.length ?? 0;
+          } else {
+            out += esc;
+          }
+        } else {
+          out += ch;
+          this.pos++;
+        }
+      }
+      throw new Unparseable("unclosed $' quote");
+    };
+
     const expansion = (inQuotes: boolean) => {
       const next = this.peek(1);
       if (next === "(") {
         if (this.peek(2) === "(") {
-          const close = this.src.indexOf("))", this.pos + 3);
-          if (close < 0) {
+          const start = this.pos;
+          this.pos += 3;
+          let parenDepth = 0;
+          let closed = false;
+          while (this.pos < this.src.length) {
+            const ch = this.peek();
+            if (ch === ")" && this.peek(1) === ")" && parenDepth === 0) {
+              this.pos += 2;
+              closed = true;
+              break;
+            }
+            if (ch === "$" && this.peek(1) === "(" && this.peek(2) !== "(") {
+              this.pos += 2;
+              const inner = new Parser(this.src, this.depth + 1);
+              inner.pos = this.pos;
+              cmd.subs.push(inner.sequence(true));
+              this.pos = inner.pos;
+              continue;
+            }
+            if (ch === "`") {
+              backtick();
+              continue;
+            }
+            if (ch === "(") parenDepth++;
+            else if (ch === ")" && parenDepth > 0) parenDepth--;
+            this.pos++;
+          }
+          if (!closed) {
             throw new Unparseable("unclosed $((");
           }
-          text += this.src.slice(this.pos, close + 2);
-          this.pos = close + 2;
+          text += this.src.slice(start, this.pos);
           expands = true;
           plainSoFar = false;
           return;
@@ -310,11 +392,17 @@ class Parser {
         text += this.src.slice(this.pos, close + 1);
         this.pos = close + 1;
         expands = true;
+      } else if (next === "'" && !inQuotes) {
+        const decoded = decodeAnsiC();
+        text += decoded;
+        raw += "_".repeat(decoded.length);
+        plainSoFar = false;
+        return;
+      } else if (next === '"' && !inQuotes) {
+        this.pos++;
+        plainSoFar = false;
+        return;
       } else if (next === "'" || next === '"') {
-        if (!inQuotes) {
-          this.pos++;
-          return;
-        }
         text += "$";
         this.pos++;
       } else if (NAME_START.test(next)) {

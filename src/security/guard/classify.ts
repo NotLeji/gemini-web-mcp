@@ -35,40 +35,41 @@ function renderNormalizedCommand(words: Word[]): string {
 }
 
 function matchesRulePattern(
+  cleaned: Word[],
   unwrapped: Word[],
-  rawCommand: string,
   pattern: string,
+  kind: "allow" | "deny",
 ): boolean {
   const trimmed = pattern.trim();
   if (!trimmed) {
     return false;
   }
   const head = unwrapped[0]?.text ?? "";
-  const normalized = renderNormalizedCommand(unwrapped);
+  const unwrappedText = renderNormalizedCommand(unwrapped);
+  const cleanedText = renderNormalizedCommand(cleaned);
 
-  // Path-qualified local executables (e.g. ./ls) must NOT match bare rule names like "ls".
-  if (hasPathSeparator(head) && !hasPathSeparator(trimmed)) {
+  // For allowRules only: path-qualified local scripts (e.g. ./ls) must NOT spoof bare allow rules like "ls".
+  if (kind === "allow" && hasPathSeparator(head) && !hasPathSeparator(trimmed)) {
     return false;
   }
 
-  if (
-    normalized === trimmed ||
-    normalized.startsWith(`${trimmed} `) ||
-    rawCommand.trim() === trimmed ||
-    rawCommand.trim().startsWith(`${trimmed} `)
-  ) {
-    return true;
+  const candidates = [unwrappedText, cleanedText];
+  if (kind === "deny" && hasPathSeparator(head)) {
+    const basenameForm = [commandBasename(head), ...unwrapped.slice(1).map((w) => w.text)].join(" ").trim();
+    candidates.push(basenameForm);
   }
-  return false;
+
+  return candidates.some((c) => c === trimmed || c.startsWith(`${trimmed} `));
 }
 
 function matchesAnyRule(
+  cleaned: Word[],
   unwrapped: Word[],
-  rawCommand: string,
   rules: string[],
+  kind: "allow" | "deny",
 ): string | undefined {
   for (const rule of rules) {
-    if (matchesRulePattern(unwrapped, rawCommand, rule)) {
+    if (matchesRulePattern(cleaned, unwrapped, rule, kind)) {
       return rule.trim();
     }
   }
@@ -100,12 +101,46 @@ function extractInlineScript(unwrapped: Word[]): string | undefined {
   if (head === "eval") {
     return args.map((w) => w.text).join(" ");
   }
-  if (SCRIPT_EXEC_SHELLS.has(head)) {
+  if (head === "env") {
     for (let i = 0; i < args.length; i++) {
       const arg = args[i]!.text;
-      if (arg === "-c" || (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("c"))) {
+      if (arg === "-S" || arg === "--split-string") {
         return args[i + 1]?.text;
       }
+      if (arg.startsWith("--split-string=")) {
+        return arg.slice("--split-string=".length);
+      }
+      if (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("S")) {
+        const idx = arg.indexOf("S");
+        const inlineRest = arg.slice(idx + 1);
+        return inlineRest || args[i + 1]?.text;
+      }
+    }
+  }
+  if (SCRIPT_EXEC_SHELLS.has(head)) {
+    let sawC = false;
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i]!.text;
+      if (!sawC) {
+        if (arg === "--") {
+          return undefined;
+        }
+        if (arg === "-c" || (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("c"))) {
+          sawC = true;
+        }
+        continue;
+      }
+      if (arg === "--") {
+        return args[i + 1]?.text;
+      }
+      if (arg === "-o" || arg === "+o") {
+        i++;
+        continue;
+      }
+      if (arg.startsWith("-") && arg.length > 1) {
+        continue;
+      }
+      return arg;
     }
   }
   return undefined;
@@ -118,7 +153,6 @@ interface RawMatch {
 
 function inspectSequence(
   commands: SimpleCommand[],
-  rawCommand: string,
   policy: CommandGuardPolicy,
   depth: number,
 ): RawMatch | undefined {
@@ -126,7 +160,7 @@ function inspectSequence(
     return { rule: "max-depth", reason: "Command nesting exceeded guard limit." };
   }
 
-  let prevPipedDownloader = false;
+  let pipelineHasDownloader = false;
 
   for (const cmd of commands) {
     // 1. Always inspect nested subshells / command substitutions first
@@ -135,7 +169,7 @@ function inspectSequence(
       if (commandHasDownloader(sub)) {
         subHasDownloader = true;
       }
-      const subHit = inspectSequence(sub, rawCommand, policy, depth + 1);
+      const subHit = inspectSequence(sub, policy, depth + 1);
       if (subHit) {
         return subHit;
       }
@@ -144,23 +178,23 @@ function inspectSequence(
     const cleaned = stripLeadingControlKeywords(cmd.words);
     const unwrapped = unwrapCommandWords(cleaned);
     const head = unwrapped.length > 0 ? commandBasename(unwrapped[0]!.text) : "";
+    const isExempt =
+      unwrapped.length > 0 && Boolean(matchesAnyRule(cleaned, unwrapped, policy.allowRules, "allow"));
 
-    // 2. Check pipeline download-to-shell (e.g. curl ... | sh)
-    if (prevPipedDownloader && SHELL_INTERPRETERS.has(head)) {
-      if (!matchesAnyRule(unwrapped, rawCommand, policy.allowRules)) {
-        return {
-          rule: "download-to-shell",
-          reason: `Piping downloaded content directly into "${head}" is blocked.`,
-        };
-      }
+    // 2. Check pipeline download-to-shell across contiguous | stages (e.g. curl ... | cat | sh)
+    if (pipelineHasDownloader && (SHELL_INTERPRETERS.has(head) || head === "eval") && !isExempt) {
+      return {
+        rule: "download-to-shell",
+        reason: `Piping downloaded content directly into "${head}" is blocked.`,
+      };
     }
 
-    // 3. Recurse into inline scripts (bash -c '...', sh -c '...', eval '...')
+    // 3. Recurse into inline scripts (bash -c '...', bash -c -- '...', sh -c '...', eval '...', env -S '...')
     const inlineScript = extractInlineScript(unwrapped);
     if (inlineScript) {
       const nestedParsed = parseCommand(inlineScript);
       if (nestedParsed.kind === "ok") {
-        const nestedHit = inspectSequence(nestedParsed.commands, inlineScript, policy, depth + 1);
+        const nestedHit = inspectSequence(nestedParsed.commands, policy, depth + 1);
         if (nestedHit) {
           return nestedHit;
         }
@@ -172,11 +206,9 @@ function inspectSequence(
       }
     }
 
-    // 4. Check allowRules exemption before custom/builtin denies
-    const isExempt = unwrapped.length > 0 && Boolean(matchesAnyRule(unwrapped, rawCommand, policy.allowRules));
-
+    // 4. Check custom denies and builtin rules unless explicitly exempted
     if (!isExempt && unwrapped.length > 0) {
-      const customDeny = matchesAnyRule(unwrapped, rawCommand, policy.denyRules);
+      const customDeny = matchesAnyRule(cleaned, unwrapped, policy.denyRules, "deny");
       if (customDeny) {
         return {
           rule: `custom-deny:${customDeny}`,
@@ -190,7 +222,11 @@ function inspectSequence(
       }
     }
 
-    prevPipedDownloader = cmd.next === "|" && DOWNLOADERS.has(head);
+    if (cmd.next === "|") {
+      pipelineHasDownloader = pipelineHasDownloader || DOWNLOADERS.has(head) || subHasDownloader;
+    } else {
+      pipelineHasDownloader = false;
+    }
   }
 
   return undefined;
@@ -213,7 +249,7 @@ export function classifyCommand(
       reason: `Command could not be parsed safely (${parsed.reason}).`,
     };
   } else {
-    hit = inspectSequence(parsed.commands, command, policy, 0);
+    hit = inspectSequence(parsed.commands, policy, 0);
   }
 
   if (!hit) {
