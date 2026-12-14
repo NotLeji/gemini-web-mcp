@@ -6,8 +6,9 @@ A self-hosted, single-runtime Node.js/TypeScript Model Context Protocol (MCP) ga
 
 ## Key Features
 
-- **Fixed 6-Tool Surface:** One-time permission approval in Gemini Web regardless of how many upstream MCP servers you add, toggle, or edit.
-- **Native Local Tools (`agy`):** Paginated UTF-8 & multimodal binary `read_file`, safe `write_file`, CRLF-preserving `edit_file`, real PTY `run_command` with 45s smart hold, and `manage_task`.
+- **Fixed 6-Tool Surface with MCP Annotations:** One-time permission approval in Gemini Web regardless of how many upstream MCP servers you add, toggle, or edit, with proper `readOnlyHint`/`destructiveHint`/`idempotentHint`/`openWorldHint` annotations on all 6 tools.
+- **Native Local Tools (`agy`):** Paginated UTF-8 & multimodal binary `read_file`, safe `write_file`, CRLF-preserving `edit_file`, real PTY `run_command` with 45s smart hold, secret env stripping, customizable blacklist Command Guard, UTF-8 middle truncation, and `manage_task`.
+- **Compaction-Resilient Context & Read Budget:** Injects capped rules, skill index, live `active-work.md`, enabled upstream server summaries, and recent activity tail into tool descriptions every turn so Gemini Web recovers after chat compaction, paired with a rolling read budget (120k soft / 250k hard in 120s).
 - **Standalone Upstream MCP Aggregator:** Manage `stdio` and Streamable `http` upstream MCP servers with lazy on-demand connections, offline error isolation, Gemini JSON Schema sanitization, and zero-reconnect hot reload.
 - **Gemini-Safe OAuth 2.1 + PKCE:** Dynamic Client Registration (RFC 7591), RFC 9728/8414 metadata, Owner Password approval gate (`/oauth/approve`), 30-day persistent `node:sqlite` tokens, and a **300-second refresh-token rotation grace window** so concurrent Gemini subagents never hit `401` races.
 - **Soft `Mcp-Session-Id`:** Accepts stale or unknown session IDs seamlessly after daemon restarts without returning `404` or `-32000`.
@@ -165,38 +166,43 @@ Open `http://127.0.0.1:<port>/web/` (direct loopback requires no login; remote a
 
 ## AI System Prompt (Copy-Paste for Gemini Web / `GEMINI.md`)
 
-Paste this into your Gemini Web Gem instructions or save it to `~/.gemini/GEMINI.md` (which `gwmcp` injects automatically via MCP `instructions`):
+Paste this into your Gemini Web Gem instructions or save it to `~/.gemini/GEMINI.md` (which `gwmcp` injects automatically into tool descriptions and MCP `instructions`):
 
 ```markdown
-You are connected to my local machine through the `gwmcp` MCP gateway.
+You are connected to my local machine through the `gwmcp` MCP gateway (fixed 6-tool surface).
 
 ### Tool Usage Rules
 1. **Local Files & Shell:**
    - Use `read_file`, `write_file`, and `edit_file` directly for reading and modifying files.
-   - Use `run_command` for shell commands. Fast commands (<45s) finish in a single turn. If a command returns a `TaskId`, monitor or stop it with `manage_task` (`status`, `send_input`, `kill`).
+   - Use `run_command` for shell commands and wrap commands with `rtk <cmd>` for condensed output (use `rtk proxy <cmd>` only if output is unusable). Fast commands (<45s) finish in a single turn. If a command returns a `TaskId`, monitor or stop it with `manage_task` (`status`, `send_input`, `kill`).
    - Always verify claims by reading files or running checks instead of guessing.
 
-2. **Upstream MCP Servers (Unified `mcp` Router):**
+2. **Compaction Continuity & Read Budget:**
+   - Every turn, `gwmcp` injects `[Rules]`, `[Skills]`, `[Active Work]` (`~/.gemini-web-mcp/active-work.md`), `[Upstream Servers]` (on `mcp`), and `[Recent Actions]` (on `manage_task`) into tool descriptions so context survives Gemini Web chat compaction.
+   - On multi-step work, keep `~/.gemini-web-mcp/active-work.md` updated with current goal, touched files, decisions, and next step.
+   - When a rolling read-budget warning appears, answer now and continue in the next turn; use narrow `StartLine`/`EndLine` slices on `read_file`.
+
+3. **Upstream MCP Servers (Unified `mcp` Router):**
    - All external MCP servers are routed through the single `mcp` tool.
-   - Call `mcp(Action="list_servers")` first when you need to see available upstream servers and their status.
    - Before calling an upstream tool, inspect its exact parameters with `mcp(Action="list_tools", Server="<id>", Query="<keyword>")`.
    - Invoke upstream tools with `mcp(Action="call_tool", Server="<id>", Tool="<tool_name>", ArgumentsJson="{\"key\":\"value\"}")`.
    - Always pass valid JSON object strings in `ArgumentsJson`.
 
-3. **Skills (`SKILL.md`):**
-   - If the instructions list relevant skills from `skillDirs`, read the matching `SKILL.md` with `read_file` before executing the task.
+4. **Skills (`SKILL.md`):**
+   - If the `[Skills]` index lists relevant skills from `skillDirs`, read the matching `SKILL.md` with `read_file` before executing the task.
 
-4. **Safety & Hygiene:**
-   - Never print secrets or tokens from `~/.gemini-web-mcp/auth.json` unless I explicitly ask.
-   - Ask before destructive actions (`rm -rf`, force-push, dropping databases, or stopping unrelated processes).
+5. **Safety & Command Guard:**
+   - `run_command` strips secret/tunnel env vars and enforces a customizable blacklist Command Guard. If a command returns `BLOCKED by command guard`, stop and ask instead of trying workarounds.
+   - Never print secrets or tokens from `~/.gemini-web-mcp/auth.json` unless explicitly asked.
 ```
 
 ---
 
 ## Security Model
 
-- **Zero Raw Token Storage:** OAuth access tokens, refresh tokens, and authorization codes are stored exclusively as SHA-256 hex digests in `~/.gemini-web-mcp/state.db`.
+- **Zero Raw Token Storage & Settings Redaction:** OAuth access tokens, refresh tokens, and authorization codes are stored exclusively as SHA-256 hex digests in `~/.gemini-web-mcp/state.db`. `GET`/`PUT /api/settings` never return the plaintext Owner Password (`ownerTokenPresent: boolean` only); newly rotated passwords are shown once via `POST /api/auth/rotate-owner-token`.
 - **Owner Password Protection:** Stored in `~/.gemini-web-mcp/auth.json` with mode `0600` and verified via `crypto.timingSafeEqual`.
+- **Command Guard & Secret Env Stripping:** `run_command` strips secret/tunnel environment variables (keeping `SSH_AUTH_SOCK` and `GIT_AUTHOR_*`), enforces safe git config (`core.fsmonitor=false`, `safe.bareRepository=explicit`), and inspects parsed shell commands (pipes, chains, subshells, wrappers, `rtk`/`rtk proxy`, `$((...))`, `$'...'`, `bash -c`, `eval`, `env -S`) against built-in catastrophic rules and user `denyRules`/`allowRules` (`enforce`, `audit`, or `off`).
 - **Loopback vs Remote Web UI Gate:** Only direct loopback requests (`127.0.0.1` / `::1` with no `X-Forwarded-*`, `Forwarded`, `X-Real-Ip`, or `CF-Connecting-IP` headers) bypass login. All proxied requests require an HMAC-SHA256 signed `HttpOnly`, `SameSite=Lax` (`Secure` over HTTPS) session cookie. Rotating the Owner Password immediately invalidates all remote Web UI sessions.
 - **Process Isolation:** Every `run_command` process runs in its own detached process group, and daemon shutdown terminates all active command groups and upstream `stdio` children cleanly.
 
