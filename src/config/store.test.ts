@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, statSync } from "node:fs";
+import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigStore } from "./store.js";
@@ -12,6 +12,19 @@ describe("ConfigStore", () => {
     const cfg = store.load();
     assert.equal(cfg.port, 7676);
     assert.deepEqual(cfg.mcpServers, {});
+    assert.equal(cfg.commandGuard.mode, "enforce");
+    assert.equal(cfg.commandGuard.stripSecretEnv, true);
+    assert.deepEqual(cfg.commandGuard.denyRules, []);
+    assert.deepEqual(cfg.commandGuard.allowRules, []);
+    assert.equal(cfg.context.injectInDescriptions, true);
+    assert.equal(cfg.context.maxRulesChars, 3000);
+    assert.equal(cfg.context.maxMcpChars, 1500);
+    assert.equal(cfg.context.maxActiveWorkChars, 1500);
+    assert.equal(cfg.context.recentActionsCount, 8);
+    assert.equal(cfg.context.readBudgetWindowMs, 120_000);
+    assert.equal(cfg.context.readBudgetSoftChars, 120_000);
+    assert.equal(cfg.context.readBudgetHardChars, 250_000);
+    assert.ok(cfg.context.activeWorkFile.endsWith("active-work.md"));
 
     const token = store.getOwnerToken();
     assert.ok(token.length >= 24);
@@ -41,5 +54,21 @@ describe("ConfigStore", () => {
     assert.notEqual(oldToken, nextToken);
     assert.equal(store.verifyOwnerToken(oldToken), false);
     assert.equal(store.verifyOwnerToken(nextToken), true);
+  });
+
+  it("loads legacy config.json without commandGuard or context fields using defaults", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gwmcp-cfg-legacy-"));
+    const store = new ConfigStore(dir);
+    writeFileSync(
+      store.paths.configFile,
+      JSON.stringify({ port: 7777, host: "127.0.0.1", mcpServers: {} }),
+      "utf8",
+    );
+    const loaded = store.load();
+    assert.equal(loaded.port, 7777);
+    assert.equal(loaded.commandGuard.mode, "enforce");
+    assert.equal(loaded.commandGuard.stripSecretEnv, true);
+    assert.equal(loaded.context.injectInDescriptions, true);
+    assert.equal(loaded.context.readBudgetHardChars, 250_000);
   });
 });

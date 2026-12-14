@@ -34,6 +34,29 @@ export const UpstreamServerSchema = z
 
 export type UpstreamServerConfig = z.infer<typeof UpstreamServerSchema>;
 
+export const CommandGuardConfigSchema = z.object({
+  mode: z.enum(["enforce", "audit", "off"]).default("enforce"),
+  stripSecretEnv: z.boolean().default(true),
+  denyRules: z.array(z.string()).default([]),
+  allowRules: z.array(z.string()).default([]),
+});
+
+export type CommandGuardConfig = z.infer<typeof CommandGuardConfigSchema>;
+
+export const ContextConfigSchema = z.object({
+  injectInDescriptions: z.boolean().default(true),
+  maxRulesChars: z.number().int().min(500).max(12_000).default(3000),
+  maxMcpChars: z.number().int().min(200).max(6_000).default(1500),
+  activeWorkFile: z.string().default(join(homedir(), ".gemini-web-mcp", "active-work.md")),
+  maxActiveWorkChars: z.number().int().min(200).max(6_000).default(1500),
+  recentActionsCount: z.number().int().min(0).max(20).default(8),
+  readBudgetWindowMs: z.number().int().min(10_000).max(600_000).default(120_000),
+  readBudgetSoftChars: z.number().int().min(10_000).max(1_000_000).default(120_000),
+  readBudgetHardChars: z.number().int().min(20_000).max(2_000_000).default(250_000),
+});
+
+export type ContextConfig = z.infer<typeof ContextConfigSchema>;
+
 export const AppConfigSchema = z.object({
   port: z.number().int().min(1).max(65535).default(7676),
   host: z.string().min(1).default("127.0.0.1"),
@@ -48,6 +71,8 @@ export const AppConfigSchema = z.object({
   instructionsFile: z.string().default(join(homedir(), ".gemini", "GEMINI.md")),
   skillDirs: z.array(z.string()).default([]),
   mcpServers: z.record(z.string(), UpstreamServerSchema).default({}),
+  commandGuard: CommandGuardConfigSchema.default(() => CommandGuardConfigSchema.parse({})),
+  context: ContextConfigSchema.default(() => ContextConfigSchema.parse({})),
 });
 
 export type AppConfig = z.infer<typeof AppConfigSchema>;
