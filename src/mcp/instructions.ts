@@ -4,10 +4,21 @@ import { join } from "node:path";
 import type { UpstreamManager } from "../aggregator/manager.js";
 import type { AppConfig } from "../config/schema.js";
 
-function expandHome(p: string): string {
+export function expandHome(p: string): string {
   if (p === "~") return homedir();
   if (p.startsWith("~/")) return join(homedir(), p.slice(2));
   return p;
+}
+
+export function readSafeTextFile(rawPath: string): string {
+  if (!rawPath.trim()) return "";
+  const filePath = expandHome(rawPath.trim());
+  if (!existsSync(filePath)) return "";
+  try {
+    return readFileSync(filePath, "utf8").trim();
+  } catch {
+    return "";
+  }
 }
 
 function parseSkillFrontmatter(content: string): { name?: string; description?: string } {
@@ -19,7 +30,7 @@ function parseSkillFrontmatter(content: string): { name?: string; description?: 
   return { name, description };
 }
 
-function discoverSkills(skillDirs: string[]): Array<{ name: string; description: string; path: string }> {
+export function discoverSkills(skillDirs: string[]): Array<{ name: string; description: string; path: string }> {
   const skills: Array<{ name: string; description: string; path: string }> = [];
   for (const rawDir of skillDirs) {
     const dir = expandHome(rawDir);

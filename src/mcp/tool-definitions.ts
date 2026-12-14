@@ -1,9 +1,37 @@
+import type { UpstreamManager } from "../aggregator/manager.js";
+import type { AppConfig } from "../config/schema.js";
+import type { ActivityEntry } from "../db/state-db.js";
+import { discoverSkills, readSafeTextFile } from "./instructions.js";
 import { sanitizeGeminiSchema } from "./schema-sanitizer.js";
 
-export const EXPOSED_TOOL_DEFINITIONS = [
+export interface ToolAnnotations {
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  idempotentHint: boolean;
+  openWorldHint: boolean;
+}
+
+export interface ExposedToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: unknown;
+  annotations: ToolAnnotations;
+}
+
+function capChars(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  const suffix = "\n...[truncated]";
+  const keep = Math.max(0, maxChars - suffix.length);
+  return `${text.slice(0, keep)}${suffix}`;
+}
+
+export const EXPOSED_TOOL_DEFINITIONS: readonly ExposedToolDefinition[] = [
   {
     name: "read_file",
-    description: "Read UTF-8 text files (paginated up to 800 lines / 46080 bytes) or multimodal binary files (PNG, JPEG, GIF, WebP, PDF, MP3, WAV, MP4).",
+    description:
+      "Read UTF-8 text files (paginated up to 800 lines / 46080 bytes) or multimodal binary files (PNG, JPEG, GIF, WebP, PDF, MP3, WAV, MP4).",
     inputSchema: sanitizeGeminiSchema({
       type: "object",
       properties: {
@@ -14,10 +42,17 @@ export const EXPOSED_TOOL_DEFINITIONS = [
       },
       required: ["Path"],
     }),
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   {
     name: "write_file",
-    description: "Create a new file, overwrite an existing file, or append to a file. Creates parent directories automatically.",
+    description:
+      "Create a new file, overwrite an existing file, or append to a file. Creates parent directories automatically.",
     inputSchema: sanitizeGeminiSchema({
       type: "object",
       properties: {
@@ -28,6 +63,12 @@ export const EXPOSED_TOOL_DEFINITIONS = [
       },
       required: ["Path", "Content"],
     }),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
   },
   {
     name: "edit_file",
@@ -41,10 +82,17 @@ export const EXPOSED_TOOL_DEFINITIONS = [
       },
       required: ["Path", "Target", "Replacement"],
     }),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
   },
   {
     name: "run_command",
-    description: "Run a shell command in a PTY with 45s smart hold. Commands longer than holdMs return a TaskId.",
+    description:
+      "Run a shell command in a PTY with 45s smart hold. Commands longer than holdMs return a TaskId. Wrap shell commands with `rtk <cmd>` for condensed output (use `rtk proxy <cmd>` only if output is unusable).",
     inputSchema: sanitizeGeminiSchema({
       type: "object",
       properties: {
@@ -55,6 +103,12 @@ export const EXPOSED_TOOL_DEFINITIONS = [
       },
       required: ["CommandLine"],
     }),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
   },
   {
     name: "manage_task",
@@ -68,6 +122,12 @@ export const EXPOSED_TOOL_DEFINITIONS = [
       },
       required: ["Action"],
     }),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
   },
   {
     name: "mcp",
@@ -83,5 +143,94 @@ export const EXPOSED_TOOL_DEFINITIONS = [
       },
       required: ["Action"],
     }),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
   },
-] as const;
+];
+
+function buildReadFileSuffix(config: AppConfig): string {
+  const parts: string[] = [];
+
+  const rulesChunks: string[] = [];
+  const rulesText = readSafeTextFile(config.instructionsFile);
+  if (rulesText) {
+    rulesChunks.push(`[Rules]\n${rulesText}`);
+  }
+  const skills = discoverSkills(config.skillDirs);
+  if (skills.length > 0) {
+    const skillLines = skills.map((s) => `- ${s.name}: ${s.path}`).join("\n");
+    rulesChunks.push(`[Skills - read SKILL.md on demand]\n${skillLines}`);
+  }
+  if (rulesChunks.length > 0) {
+    parts.push(capChars(rulesChunks.join("\n\n"), config.context.maxRulesChars));
+  }
+
+  const activeWork = readSafeTextFile(config.context.activeWorkFile);
+  if (activeWork) {
+    parts.push(
+      `[Active Work: ${config.context.activeWorkFile}]\n${capChars(activeWork, config.context.maxActiveWorkChars)}`,
+    );
+  } else if (config.context.activeWorkFile.trim()) {
+    parts.push(
+      `[Active Work] Keep current goal, touched files, and next step in ${config.context.activeWorkFile} so it survives chat compaction.`,
+    );
+  }
+
+  return parts.length > 0 ? `\n\n${parts.join("\n\n")}` : "";
+}
+
+function buildMcpSuffix(config: AppConfig, manager: UpstreamManager): string {
+  const servers = manager.listServers();
+  const header =
+    "Protocol: 1) Action=\"list_tools\" with Server and Query 2) read returned schema 3) Action=\"call_tool\".";
+  if (servers.length === 0) {
+    return `\n\n${header}`;
+  }
+  const serverLines = servers.map(
+    (s) => `- ${s.id}${s.description ? `: ${s.description.replace(/\s+/g, " ").trim()}` : ""}`,
+  );
+  const block = `${header}\n[Upstream Servers]\n${serverLines.join("\n")}`;
+  return `\n\n${capChars(block, config.context.maxMcpChars)}`;
+}
+
+function buildRecentActionsSuffix(config: AppConfig, recentActivity: ActivityEntry[]): string {
+  const limit = config.context.recentActionsCount;
+  if (limit <= 0 || recentActivity.length === 0) {
+    return "";
+  }
+  const items = recentActivity.slice(0, limit).map((entry) => {
+    const compactArgs = entry.argsSummary.replace(/\s+/g, " ").slice(0, 90);
+    const label = entry.upstreamServer
+      ? `${entry.toolName}(${entry.upstreamServer}/${entry.upstreamTool ?? ""})`
+      : entry.toolName;
+    return `- ${label} ${compactArgs} [${entry.status}]`;
+  });
+  return `\n\n[Recent Actions]\n${items.join("\n")}`;
+}
+
+export function buildExposedToolDefinitions(
+  config: AppConfig,
+  manager: UpstreamManager,
+  recentActivity: ActivityEntry[],
+): ExposedToolDefinition[] {
+  if (!config.context.injectInDescriptions) {
+    return EXPOSED_TOOL_DEFINITIONS.map((tool) => ({ ...tool }));
+  }
+
+  return EXPOSED_TOOL_DEFINITIONS.map((tool) => {
+    if (tool.name === "read_file") {
+      return { ...tool, description: `${tool.description}${buildReadFileSuffix(config)}` };
+    }
+    if (tool.name === "mcp") {
+      return { ...tool, description: `${tool.description}${buildMcpSuffix(config, manager)}` };
+    }
+    if (tool.name === "manage_task") {
+      return { ...tool, description: `${tool.description}${buildRecentActionsSuffix(config, recentActivity)}` };
+    }
+    return { ...tool };
+  });
+}

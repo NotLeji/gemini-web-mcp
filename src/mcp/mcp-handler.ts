@@ -6,11 +6,14 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import type { UpstreamManager } from "../aggregator/manager.js";
 import type { ConfigStore } from "../config/store.js";
 import type { ActivityEntry, StateDb } from "../db/state-db.js";
+import { classifyCommand } from "../security/guard/classify.js";
 import type { CommandRunner } from "../tools/command-runner.js";
 import { editFileTool, readFileTool, writeFileTool, type ToolResultBlock } from "../tools/file-tools.js";
 import { executeMcpRouterWithStatus, type McpRouterArgs } from "../tools/mcp-router.js";
+import { cutMiddleUtf8 } from "../tools/truncate.js";
 import { buildInstructions } from "./instructions.js";
-import { EXPOSED_TOOL_DEFINITIONS } from "./tool-definitions.js";
+import { ReadBudget } from "./read-budget.js";
+import { buildExposedToolDefinitions, EXPOSED_TOOL_DEFINITIONS } from "./tool-definitions.js";
 
 export { EXPOSED_TOOL_DEFINITIONS };
 
@@ -41,10 +44,21 @@ function previewBlocks(blocks: ToolResultBlock[]): string {
   return `[resource ${first.resource.mimeType}]`;
 }
 
+function countTextChars(blocks: ToolResultBlock[]): number {
+  let total = 0;
+  for (const block of blocks) {
+    if (block.type === "text") {
+      total += block.text.length;
+    }
+  }
+  return total;
+}
+
 export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
   const router = Router();
   const sessions = new Map<string, number>();
   const listeners = new Set<(entry: ActivityEntry) => void>();
+  const readBudget = new ReadBudget();
 
   const pruneSessions = (): void => {
     const cutoff = Date.now() - SESSION_ACTIVE_WINDOW_MS;
@@ -141,6 +155,11 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
     res.setHeader("Mcp-Session-Id", sessionId);
 
     const config = deps.configStore.load();
+    readBudget.configure({
+      windowMs: config.context.readBudgetWindowMs,
+      softChars: config.context.readBudgetSoftChars,
+      hardChars: config.context.readBudgetHardChars,
+    });
     const server = new Server(
       { name: "gemini-web-mcp", version: "0.1.0" },
       {
@@ -149,13 +168,22 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
       },
     );
 
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: EXPOSED_TOOL_DEFINITIONS.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema as { type: "object"; properties?: Record<string, object>; required?: string[] },
-      })),
-    }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      const latestConfig = deps.configStore.load();
+      const recentActivity =
+        latestConfig.context.recentActionsCount > 0
+          ? deps.db.listActivity(latestConfig.context.recentActionsCount)
+          : [];
+      const tools = buildExposedToolDefinitions(latestConfig, deps.upstreamManager, recentActivity);
+      return {
+        tools: tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema as { type: "object"; properties?: Record<string, object>; required?: string[] },
+          annotations: tool.annotations,
+        })),
+      };
+    });
 
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const startedAt = Date.now();
@@ -163,9 +191,82 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
       const args = (request.params.arguments ?? {}) as Record<string, unknown>;
       const upstreamServer = toolName === "mcp" && typeof args.Server === "string" ? args.Server : null;
       const upstreamTool = toolName === "mcp" && typeof args.Tool === "string" ? args.Tool : null;
+      const latestConfig = deps.configStore.load();
+      readBudget.configure({
+        windowMs: latestConfig.context.readBudgetWindowMs,
+        softChars: latestConfig.context.readBudgetSoftChars,
+        hardChars: latestConfig.context.readBudgetHardChars,
+      });
+
+      let auditPrefix = "";
+      if (toolName === "run_command") {
+        const commandLine = String(args.CommandLine ?? "");
+        const verdict = classifyCommand(commandLine, latestConfig.commandGuard);
+        if (!verdict.allowed) {
+          const blockedText = `BLOCKED by command guard (${verdict.matchedRule ?? "policy"}): ${verdict.reason ?? "Command rejected."} If intentional, add an allow rule or adjust Command Guard in Patch Desk Settings.`;
+          emitActivity({
+            id: randomUUID(),
+            timestamp: Date.now(),
+            sessionId,
+            toolName,
+            upstreamServer,
+            upstreamTool,
+            durationMs: Date.now() - startedAt,
+            status: "error",
+            argsSummary: summarizeText(JSON.stringify(args)),
+            resultPreview: summarizeText(blockedText, 280),
+          });
+          return { content: [{ type: "text", text: blockedText }], isError: true };
+        }
+        if (verdict.audited) {
+          auditPrefix = `[AUDIT ${verdict.matchedRule ?? "policy"}] `;
+        }
+      }
 
       try {
+        const wasOverHardBefore = readBudget.overHard();
         const { blocks, isError } = await dispatchTool(sessionId, toolName, args);
+        let finalBlocks = blocks;
+        let hardDowngraded = false;
+
+        if (
+          toolName === "read_file" &&
+          wasOverHardBefore &&
+          typeof args.StartLine !== "number" &&
+          typeof args.EndLine !== "number"
+        ) {
+          finalBlocks = blocks.map((block) => {
+            if (block.type !== "text" || block.text.length <= 2400) {
+              return block;
+            }
+            hardDowngraded = true;
+            const totalLines = block.text.split("\n").length;
+            const preview = cutMiddleUtf8(
+              block.text,
+              1800,
+              `... [Read budget hard limit reached (${readBudget.used()}/${latestConfig.context.readBudgetHardChars} chars, ~${totalLines} lines in chunk). Pass narrow StartLine/EndLine or answer now and continue next turn.] ...`,
+            );
+            return { type: "text", text: preview };
+          });
+        }
+
+        readBudget.record(countTextChars(finalBlocks));
+
+        if (!hardDowngraded && readBudget.overSoft()) {
+          const note = readBudget.formatSoftWarning();
+          const lastTextIdx = finalBlocks.findLastIndex((b) => b.type === "text");
+          if (lastTextIdx >= 0) {
+            const existing = finalBlocks[lastTextIdx]!;
+            if (existing.type === "text") {
+              finalBlocks = finalBlocks.map((b, idx) =>
+                idx === lastTextIdx ? { type: "text", text: `${existing.text}\n\n${note}` } : b,
+              );
+            }
+          } else {
+            finalBlocks = [...finalBlocks, { type: "text", text: note }];
+          }
+        }
+
         emitActivity({
           id: randomUUID(),
           timestamp: Date.now(),
@@ -176,9 +277,9 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
           durationMs: Date.now() - startedAt,
           status: isError ? "error" : "ok",
           argsSummary: summarizeText(JSON.stringify(args)),
-          resultPreview: previewBlocks(blocks),
+          resultPreview: summarizeText(`${auditPrefix}${previewBlocks(finalBlocks)}`, 280),
         });
-        return isError ? { content: blocks, isError: true } : { content: blocks };
+        return isError ? { content: finalBlocks, isError: true } : { content: finalBlocks };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         emitActivity({
@@ -191,7 +292,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
           durationMs: Date.now() - startedAt,
           status: "error",
           argsSummary: summarizeText(JSON.stringify(args)),
-          resultPreview: summarizeText(message, 280),
+          resultPreview: summarizeText(`${auditPrefix}${message}`, 280),
         });
         return { content: [{ type: "text", text: `Error: ${message}` }], isError: true };
       }
