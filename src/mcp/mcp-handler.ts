@@ -54,6 +54,57 @@ function countTextChars(blocks: ToolResultBlock[]): number {
   return total;
 }
 
+function applyReadBudget(
+  readBudget: ReadBudget,
+  toolName: string,
+  args: Record<string, unknown>,
+  blocks: ToolResultBlock[],
+  wasOverHardBefore: boolean,
+  hardLimitChars: number,
+): ToolResultBlock[] {
+  let finalBlocks = blocks;
+  let hardDowngraded = false;
+
+  if (
+    toolName === "read_file" &&
+    wasOverHardBefore &&
+    typeof args.StartLine !== "number" &&
+    typeof args.EndLine !== "number"
+  ) {
+    finalBlocks = blocks.map((block) => {
+      if (block.type !== "text" || block.text.length <= 2400) {
+        return block;
+      }
+      hardDowngraded = true;
+      const totalLines = block.text.split("\n").length;
+      const preview = cutMiddleUtf8(
+        block.text,
+        1800,
+        `... [Read budget hard limit reached (${readBudget.used()}/${hardLimitChars} chars, ~${totalLines} lines in chunk). Pass narrow StartLine/EndLine or answer now and continue next turn.] ...`,
+      );
+      return { type: "text", text: preview };
+    });
+  }
+
+  readBudget.record(countTextChars(finalBlocks));
+
+  if (!hardDowngraded && readBudget.overSoft()) {
+    const note = readBudget.formatSoftWarning();
+    const lastTextIdx = finalBlocks.findLastIndex((b) => b.type === "text");
+    if (lastTextIdx >= 0) {
+      const existing = finalBlocks[lastTextIdx]!;
+      if (existing.type === "text") {
+        return finalBlocks.map((b, idx) =>
+          idx === lastTextIdx ? { type: "text", text: `${existing.text}\n\n${note}` } : b,
+        );
+      }
+    }
+    return [...finalBlocks, { type: "text", text: note }];
+  }
+
+  return finalBlocks;
+}
+
 export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
   const router = Router();
   const sessions = new Map<string, number>();
@@ -155,11 +206,6 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
     res.setHeader("Mcp-Session-Id", sessionId);
 
     const config = deps.configStore.load();
-    readBudget.configure({
-      windowMs: config.context.readBudgetWindowMs,
-      softChars: config.context.readBudgetSoftChars,
-      hardChars: config.context.readBudgetHardChars,
-    });
     const server = new Server(
       { name: "gemini-web-mcp", version: "0.1.0" },
       {
@@ -198,24 +244,27 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
         hardChars: latestConfig.context.readBudgetHardChars,
       });
 
+      const logCall = (status: "ok" | "error", preview: string): void => {
+        emitActivity({
+          id: randomUUID(),
+          timestamp: Date.now(),
+          sessionId,
+          toolName,
+          upstreamServer,
+          upstreamTool,
+          durationMs: Date.now() - startedAt,
+          status,
+          argsSummary: summarizeText(JSON.stringify(args)),
+          resultPreview: summarizeText(preview, 280),
+        });
+      };
+
       let auditPrefix = "";
       if (toolName === "run_command") {
-        const commandLine = String(args.CommandLine ?? "");
-        const verdict = classifyCommand(commandLine, latestConfig.commandGuard);
+        const verdict = classifyCommand(String(args.CommandLine ?? ""), latestConfig.commandGuard);
         if (!verdict.allowed) {
           const blockedText = `BLOCKED by command guard (${verdict.matchedRule ?? "policy"}): ${verdict.reason ?? "Command rejected."} If intentional, add an allow rule or adjust Command Guard in Patch Desk Settings.`;
-          emitActivity({
-            id: randomUUID(),
-            timestamp: Date.now(),
-            sessionId,
-            toolName,
-            upstreamServer,
-            upstreamTool,
-            durationMs: Date.now() - startedAt,
-            status: "error",
-            argsSummary: summarizeText(JSON.stringify(args)),
-            resultPreview: summarizeText(blockedText, 280),
-          });
+          logCall("error", blockedText);
           return { content: [{ type: "text", text: blockedText }], isError: true };
         }
         if (verdict.audited) {
@@ -226,74 +275,19 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
       try {
         const wasOverHardBefore = readBudget.overHard();
         const { blocks, isError } = await dispatchTool(sessionId, toolName, args);
-        let finalBlocks = blocks;
-        let hardDowngraded = false;
-
-        if (
-          toolName === "read_file" &&
-          wasOverHardBefore &&
-          typeof args.StartLine !== "number" &&
-          typeof args.EndLine !== "number"
-        ) {
-          finalBlocks = blocks.map((block) => {
-            if (block.type !== "text" || block.text.length <= 2400) {
-              return block;
-            }
-            hardDowngraded = true;
-            const totalLines = block.text.split("\n").length;
-            const preview = cutMiddleUtf8(
-              block.text,
-              1800,
-              `... [Read budget hard limit reached (${readBudget.used()}/${latestConfig.context.readBudgetHardChars} chars, ~${totalLines} lines in chunk). Pass narrow StartLine/EndLine or answer now and continue next turn.] ...`,
-            );
-            return { type: "text", text: preview };
-          });
-        }
-
-        readBudget.record(countTextChars(finalBlocks));
-
-        if (!hardDowngraded && readBudget.overSoft()) {
-          const note = readBudget.formatSoftWarning();
-          const lastTextIdx = finalBlocks.findLastIndex((b) => b.type === "text");
-          if (lastTextIdx >= 0) {
-            const existing = finalBlocks[lastTextIdx]!;
-            if (existing.type === "text") {
-              finalBlocks = finalBlocks.map((b, idx) =>
-                idx === lastTextIdx ? { type: "text", text: `${existing.text}\n\n${note}` } : b,
-              );
-            }
-          } else {
-            finalBlocks = [...finalBlocks, { type: "text", text: note }];
-          }
-        }
-
-        emitActivity({
-          id: randomUUID(),
-          timestamp: Date.now(),
-          sessionId,
+        const finalBlocks = applyReadBudget(
+          readBudget,
           toolName,
-          upstreamServer,
-          upstreamTool,
-          durationMs: Date.now() - startedAt,
-          status: isError ? "error" : "ok",
-          argsSummary: summarizeText(JSON.stringify(args)),
-          resultPreview: summarizeText(`${auditPrefix}${previewBlocks(finalBlocks)}`, 280),
-        });
+          args,
+          blocks,
+          wasOverHardBefore,
+          latestConfig.context.readBudgetHardChars,
+        );
+        logCall(isError ? "error" : "ok", `${auditPrefix}${previewBlocks(finalBlocks)}`);
         return isError ? { content: finalBlocks, isError: true } : { content: finalBlocks };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        emitActivity({
-          id: randomUUID(),
-          timestamp: Date.now(),
-          sessionId,
-          toolName,
-          upstreamServer,
-          upstreamTool,
-          durationMs: Date.now() - startedAt,
-          status: "error",
-          argsSummary: summarizeText(JSON.stringify(args)),
-          resultPreview: summarizeText(`${auditPrefix}${message}`, 280),
-        });
+        logCall("error", `${auditPrefix}${message}`);
         return { content: [{ type: "text", text: `Error: ${message}` }], isError: true };
       }
     });

@@ -1,8 +1,12 @@
-import type { SimpleCommand, Word } from "./parse.js";
+import type { Word } from "./parse.js";
 
 export interface BuiltinMatch {
   rule: string;
   reason: string;
+}
+
+export function hasShortFlag(arg: string, ch: string): boolean {
+  return arg.startsWith("-") && !arg.startsWith("--") && arg.includes(ch);
 }
 
 export const BLOCKED_PROGRAMS = new Set([
@@ -36,6 +40,10 @@ export const SHELL_INTERPRETERS = new Set([
 ]);
 
 export const SCRIPT_EXEC_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+
+export function isShellOrEval(head: string): boolean {
+  return SHELL_INTERPRETERS.has(head) || head === "eval";
+}
 
 export function hasPathSeparator(name: string): boolean {
   return name.includes("/") || name.includes("\\");
@@ -102,7 +110,7 @@ export function unwrapCommandWords(words: Word[]): Word[] {
           w.text === "-S" ||
           w.text === "--split-string" ||
           w.text.startsWith("--split-string=") ||
-          (w.text.startsWith("-") && !w.text.startsWith("--") && w.text.includes("S")),
+          hasShortFlag(w.text, "S"),
       );
       if (hasSplitString) {
         break;
@@ -216,8 +224,7 @@ function checkGit(args: Word[]): BuiltinMatch | undefined {
   if (sub === "push") {
     for (const arg of subArgs) {
       if (
-        arg === "-f" ||
-        (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("f")) ||
+        hasShortFlag(arg, "f") ||
         arg === "--force" ||
         arg === "--force-with-lease" ||
         arg.startsWith("--force-with-lease=") ||
@@ -241,7 +248,7 @@ function checkGit(args: Word[]): BuiltinMatch | undefined {
 
   if (sub === "clean") {
     for (const arg of subArgs) {
-      if (arg === "--force" || (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("f"))) {
+      if (arg === "--force" || hasShortFlag(arg, "f")) {
         return {
           rule: "git-clean-force",
           reason: "git clean -f is blocked.",
@@ -254,24 +261,14 @@ function checkGit(args: Word[]): BuiltinMatch | undefined {
     let hasDelete = false;
     let hasForce = false;
     for (const arg of subArgs) {
-      if (arg === "-D") {
+      if (hasShortFlag(arg, "D")) {
         return {
           rule: "git-branch-force-delete",
           reason: "git branch -D is blocked.",
         };
       }
-      if (arg === "-d" || arg === "--delete") hasDelete = true;
-      if (arg === "-f" || arg === "--force") hasForce = true;
-      if (arg.startsWith("-") && !arg.startsWith("--")) {
-        if (arg.includes("D")) {
-          return {
-            rule: "git-branch-force-delete",
-            reason: "git branch -D is blocked.",
-          };
-        }
-        if (arg.includes("d")) hasDelete = true;
-        if (arg.includes("f")) hasForce = true;
-      }
+      if (arg === "--delete" || hasShortFlag(arg, "d")) hasDelete = true;
+      if (arg === "--force" || hasShortFlag(arg, "f")) hasForce = true;
     }
     if (hasDelete && hasForce) {
       return {
@@ -286,7 +283,6 @@ function checkGit(args: Word[]): BuiltinMatch | undefined {
 
 export function matchBuiltinCommand(
   unwrapped: Word[],
-  _cmd: SimpleCommand,
   containsSubDownloader: boolean,
 ): BuiltinMatch | undefined {
   if (unwrapped.length === 0) {
@@ -321,7 +317,7 @@ export function matchBuiltinCommand(
     return checkGit(args);
   }
 
-  if ((SHELL_INTERPRETERS.has(head) || head === "eval") && containsSubDownloader) {
+  if (isShellOrEval(head) && containsSubDownloader) {
     return {
       rule: "download-to-shell",
       reason: `Executing downloaded content directly via "${head}" is blocked.`,

@@ -3,9 +3,10 @@ import {
   commandBasename,
   DOWNLOADERS,
   hasPathSeparator,
+  hasShortFlag,
+  isShellOrEval,
   matchBuiltinCommand,
   SCRIPT_EXEC_SHELLS,
-  SHELL_INTERPRETERS,
   unwrapCommandWords,
 } from "./rules.js";
 
@@ -110,7 +111,7 @@ function extractInlineScript(unwrapped: Word[]): string | undefined {
       if (arg.startsWith("--split-string=")) {
         return arg.slice("--split-string=".length);
       }
-      if (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("S")) {
+      if (hasShortFlag(arg, "S")) {
         const idx = arg.indexOf("S");
         const inlineRest = arg.slice(idx + 1);
         return inlineRest || args[i + 1]?.text;
@@ -125,7 +126,7 @@ function extractInlineScript(unwrapped: Word[]): string | undefined {
         if (arg === "--") {
           return undefined;
         }
-        if (arg === "-c" || (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("c"))) {
+        if (hasShortFlag(arg, "c")) {
           sawC = true;
         }
         continue;
@@ -182,7 +183,7 @@ function inspectSequence(
       unwrapped.length > 0 && Boolean(matchesAnyRule(cleaned, unwrapped, policy.allowRules, "allow"));
 
     // 2. Check pipeline download-to-shell across contiguous | stages (e.g. curl ... | cat | sh)
-    if (pipelineHasDownloader && (SHELL_INTERPRETERS.has(head) || head === "eval") && !isExempt) {
+    if (pipelineHasDownloader && isShellOrEval(head) && !isExempt) {
       return {
         rule: "download-to-shell",
         reason: `Piping downloaded content directly into "${head}" is blocked.`,
@@ -216,7 +217,7 @@ function inspectSequence(
         };
       }
 
-      const builtinHit = matchBuiltinCommand(unwrapped, cmd, subHasDownloader);
+      const builtinHit = matchBuiltinCommand(unwrapped, subHasDownloader);
       if (builtinHit) {
         return builtinHit;
       }
