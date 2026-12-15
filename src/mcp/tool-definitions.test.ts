@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { AppConfigSchema } from "../config/schema.js";
 import { UpstreamManager } from "../aggregator/manager.js";
 import type { ActivityEntry } from "../db/state-db.js";
-import { buildExposedToolDefinitions } from "./tool-definitions.js";
+import { buildExposedToolDefinitions, formatRecentActions } from "./tool-definitions.js";
 
 describe("buildExposedToolDefinitions", () => {
   it("returns 6 tools with proper MCP annotations and progressive-disclosure context", () => {
@@ -77,7 +77,7 @@ describe("buildExposedToolDefinitions", () => {
       },
     ];
 
-    const tools = buildExposedToolDefinitions(cfg, manager, recent);
+    const tools = buildExposedToolDefinitions(cfg, manager);
     assert.equal(tools.length, 6);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
@@ -129,8 +129,14 @@ describe("buildExposedToolDefinitions", () => {
     assert.doesNotMatch(mcpDesc, /disabledOne/);
 
     const taskDesc = byName.get("manage_task")!.description;
-    assert.match(taskDesc, /edit_file/);
-    assert.match(taskDesc, /run_command/);
+    assert.doesNotMatch(taskDesc, /\[Recent Actions\]/);
+    assert.doesNotMatch(taskDesc, /edit_file/);
+
+    const recentText = formatRecentActions(recent, 2);
+    assert.match(recentText, /\[Recent Actions\]/);
+    assert.match(recentText, /edit_file/);
+    assert.match(recentText, /run_command/);
+    assert.equal(formatRecentActions(recent, 0), "");
 
     const cmdDesc = byName.get("run_command")!.description;
     assert.match(cmdDesc, /rtk/);
@@ -140,7 +146,7 @@ describe("buildExposedToolDefinitions", () => {
       ...cfg,
       context: { ...cfg.context, injectInDescriptions: false },
     });
-    const plainTools = buildExposedToolDefinitions(plainCfg, manager, recent);
+    const plainTools = buildExposedToolDefinitions(plainCfg, manager);
     const plainRead = plainTools.find((t) => t.name === "read_file")!.description;
     assert.doesNotMatch(plainRead, /Core rule: always run tests/);
     assert.doesNotMatch(plainRead, /Current task: hardening gwmcp Phase 3/);
@@ -170,7 +176,7 @@ describe("buildExposedToolDefinitions", () => {
       },
     });
     const manager = new UpstreamManager(cfg.mcpServers);
-    const tools = buildExposedToolDefinitions(cfg, manager, []);
+    const tools = buildExposedToolDefinitions(cfg, manager);
     const readDesc = tools.find((t) => t.name === "read_file")!.description;
     const mcpDesc = tools.find((t) => t.name === "mcp")!.description;
 
@@ -199,7 +205,7 @@ describe("buildExposedToolDefinitions", () => {
       },
     });
     const manager = new UpstreamManager({});
-    const tools = buildExposedToolDefinitions(cfg, manager, []);
+    const tools = buildExposedToolDefinitions(cfg, manager);
     const readDesc = tools.find((t) => t.name === "read_file")!.description;
 
     assert.match(readDesc, /\[Rules\]/);

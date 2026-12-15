@@ -49,7 +49,7 @@ export function ContextBudgetCard({
         <span>
           <span className="block text-sm font-semibold">Inject context in tool descriptions</span>
           <span className="block text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-            Attach compact rules, skill paths, live active-work notes, upstream server summaries, and recent actions so Gemini recovers after chat compaction.
+            Attach compact rules, skill paths, live active-work notes, and upstream server summaries so Gemini recovers after chat compaction.
           </span>
         </span>
       </label>
@@ -80,6 +80,9 @@ export function ContextBudgetCard({
             value={recentActionsText}
             onChange={(e) => onRecentActionsChange(e.target.value)}
           />
+          <span className="block text-[11px] mt-1" style={{ color: "var(--muted)" }}>
+            Returned in manage_task(Action=&quot;list&quot;) output.
+          </span>
         </div>
         <div>
           <label htmlFor="cfg-budget-soft" className="block text-sm font-semibold mb-1">

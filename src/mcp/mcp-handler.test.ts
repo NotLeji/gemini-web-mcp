@@ -61,6 +61,9 @@ describe("MCP handler & instructions", () => {
       assert.match(text, /"readOnlyHint":true/);
       assert.match(text, /Always reply in English/);
       assert.ok(mcp.getActiveSessionCount() >= 1);
+      const initialList = JSON.parse(text) as { result: { tools: Array<{ name: string; description: string }> } };
+      const initialManageTaskDesc = initialList.result.tools.find((t) => t.name === "manage_task")?.description;
+      assert.ok(initialManageTaskDesc);
 
       // GET /mcp returns 405 with Allow: POST
       const getRes = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "GET" });
@@ -98,6 +101,35 @@ describe("MCP handler & instructions", () => {
       const killBody = (await killRes.json()) as { result: { content: Array<{ text?: string }>; isError?: boolean } };
       assert.equal(killBody.result.isError, undefined);
       assert.match(killBody.result.content[0]?.text ?? "", /CANCELED/i);
+
+      // manage_task.description stays identical after tool calls so clients keep Always Allow valid
+      const listAfterRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list", params: {} }),
+      });
+      assert.equal(listAfterRes.status, 200);
+      const listAfterBody = (await listAfterRes.json()) as {
+        result: { tools: Array<{ name: string; description: string }> };
+      };
+      const afterManageTaskDesc = listAfterBody.result.tools.find((t) => t.name === "manage_task")?.description;
+      assert.equal(afterManageTaskDesc, initialManageTaskDesc);
+
+      // manage_task(Action="list") includes [Recent Actions] in tool output instead of description
+      const taskListRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 5,
+          method: "tools/call",
+          params: { name: "manage_task", arguments: { Action: "list" } },
+        }),
+      });
+      assert.equal(taskListRes.status, 200);
+      const taskListBody = (await taskListRes.json()) as { result: { content: Array<{ text?: string }> } };
+      assert.match(taskListBody.result.content[0]?.text ?? "", /\[Recent Actions\]/);
+      assert.match(taskListBody.result.content[0]?.text ?? "", /run_command/);
 
       // 7 parallel stateless read_file calls all succeed with HTTP 200 and no Mcp-Session-Id
       const parallelResults = await Promise.all(

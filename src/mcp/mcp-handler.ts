@@ -13,7 +13,7 @@ import { executeMcpRouterWithStatus, type McpRouterArgs } from "../tools/mcp-rou
 import { cutMiddleUtf8 } from "../tools/truncate.js";
 import { buildInstructions } from "./instructions.js";
 import { ReadBudget } from "./read-budget.js";
-import { buildExposedToolDefinitions, EXPOSED_TOOL_DEFINITIONS } from "./tool-definitions.js";
+import { buildExposedToolDefinitions, EXPOSED_TOOL_DEFINITIONS, formatRecentActions } from "./tool-definitions.js";
 
 export { EXPOSED_TOOL_DEFINITIONS };
 
@@ -174,11 +174,17 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
         return { blocks: [{ type: "text", text }], isError: false };
       }
       case "manage_task": {
+        const action = String(rawArgs.Action ?? "list") as "list" | "status" | "send_input" | "kill";
         const text = await deps.commandRunner.manageTask(sessionId, {
-          Action: String(rawArgs.Action ?? "list") as "list" | "status" | "send_input" | "kill",
+          Action: action,
           TaskId: typeof rawArgs.TaskId === "string" ? rawArgs.TaskId : undefined,
           Input: typeof rawArgs.Input === "string" ? rawArgs.Input : undefined,
         });
+        if (action === "list") {
+          const limit = deps.configStore.load().context.recentActionsCount;
+          const recentSuffix = limit > 0 ? formatRecentActions(deps.db.listActivity(limit), limit) : "";
+          return { blocks: [{ type: "text", text: `${text}${recentSuffix}` }], isError: false };
+        }
         return { blocks: [{ type: "text", text }], isError: false };
       }
       case "mcp":
@@ -219,11 +225,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
       const latestConfig = deps.configStore.load();
-      const recentActivity =
-        latestConfig.context.recentActionsCount > 0
-          ? deps.db.listActivity(latestConfig.context.recentActionsCount)
-          : [];
-      const tools = buildExposedToolDefinitions(latestConfig, deps.upstreamManager, recentActivity);
+      const tools = buildExposedToolDefinitions(latestConfig, deps.upstreamManager);
       return {
         tools: tools.map((tool) => ({
           name: tool.name,

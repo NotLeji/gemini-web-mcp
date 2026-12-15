@@ -202,8 +202,7 @@ function buildMcpSuffix(config: AppConfig, manager: UpstreamManager): string {
   return `\n\n${capChars(block, config.context.maxMcpChars)}`;
 }
 
-function buildRecentActionsSuffix(config: AppConfig, recentActivity: ActivityEntry[]): string {
-  const limit = config.context.recentActionsCount;
+export function formatRecentActions(recentActivity: ActivityEntry[], limit: number): string {
   if (limit <= 0 || recentActivity.length === 0) {
     return "";
   }
@@ -220,7 +219,6 @@ function buildRecentActionsSuffix(config: AppConfig, recentActivity: ActivityEnt
 export function buildExposedToolDefinitions(
   config: AppConfig,
   manager: UpstreamManager,
-  recentActivity: ActivityEntry[],
 ): ExposedToolDefinition[] {
   if (!config.context.injectInDescriptions) {
     return EXPOSED_TOOL_DEFINITIONS.map((tool) => ({ ...tool }));
@@ -232,9 +230,6 @@ export function buildExposedToolDefinitions(
     }
     if (tool.name === "mcp") {
       return { ...tool, description: `${tool.description}${buildMcpSuffix(config, manager)}` };
-    }
-    if (tool.name === "manage_task") {
-      return { ...tool, description: `${tool.description}${buildRecentActionsSuffix(config, recentActivity)}` };
     }
     return { ...tool };
   });

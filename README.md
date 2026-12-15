@@ -178,7 +178,7 @@ You are connected to my local machine through the `gwmcp` MCP gateway (fixed 6-t
    - Always verify claims by reading files or running checks instead of guessing.
 
 2. **Compaction Continuity & Read Budget:**
-   - Every turn, `gwmcp` injects `[Rules]`, `[Skills]`, `[Active Work]` (`~/.gemini-web-mcp/active-work.md`), `[Upstream Servers]` (on `mcp`), and `[Recent Actions]` (on `manage_task`) into tool descriptions so context survives Gemini Web chat compaction.
+   - Every turn, `gwmcp` injects `[Rules]`, `[Skills]`, `[Active Work]` (`~/.gemini-web-mcp/active-work.md`), and `[Upstream Servers]` (on `mcp`) into tool descriptions so context survives Gemini Web chat compaction. Call `manage_task(Action="list")` to inspect `[Recent Actions]` on demand.
    - On multi-step work, keep `~/.gemini-web-mcp/active-work.md` updated with current goal, touched files, decisions, and next step.
    - When a rolling read-budget warning appears, answer now and continue in the next turn; use narrow `StartLine`/`EndLine` slices on `read_file`.
 
