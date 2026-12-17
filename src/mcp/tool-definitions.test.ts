@@ -212,4 +212,26 @@ describe("buildExposedToolDefinitions", () => {
     assert.match(readDesc, /\[Skills - read SKILL\.md on demand\]/);
     assert.match(readDesc, /critical-skill:/);
   });
+
+  it("exposes pure hashline edit_file by default and adds Target/Replacement only when allowLegacyEditFallback is true", () => {
+    const manager = new UpstreamManager({});
+    const defaultCfg = AppConfigSchema.parse({});
+    const defaultEdit = buildExposedToolDefinitions(defaultCfg, manager).find((t) => t.name === "edit_file")!;
+    const defaultSchema = defaultEdit.inputSchema as { properties: Record<string, unknown>; required?: string[] };
+    assert.ok("Edits" in defaultSchema.properties);
+    assert.equal("Target" in defaultSchema.properties, false);
+    assert.equal("Replacement" in defaultSchema.properties, false);
+    assert.deepEqual(defaultSchema.required, ["Path", "Edits"]);
+
+    const fallbackCfg = AppConfigSchema.parse({
+      context: { injectInDescriptions: false, allowLegacyEditFallback: true },
+    });
+    const fallbackEdit = buildExposedToolDefinitions(fallbackCfg, manager).find((t) => t.name === "edit_file")!;
+    const fallbackSchema = fallbackEdit.inputSchema as { properties: Record<string, unknown>; required?: string[] };
+    assert.ok("Edits" in fallbackSchema.properties);
+    assert.ok("Target" in fallbackSchema.properties);
+    assert.ok("Replacement" in fallbackSchema.properties);
+    assert.deepEqual(fallbackSchema.required, ["Path"]);
+    assert.match(fallbackEdit.description, /token/i);
+  });
 });

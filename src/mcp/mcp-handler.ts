@@ -4,11 +4,13 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { UpstreamManager } from "../aggregator/manager.js";
+import type { AppConfig } from "../config/schema.js";
 import type { ConfigStore } from "../config/store.js";
 import type { ActivityEntry, StateDb } from "../db/state-db.js";
 import { classifyCommand } from "../security/guard/classify.js";
 import type { CommandRunner } from "../tools/command-runner.js";
 import { editFileTool, readFileTool, writeFileTool, type ToolResultBlock } from "../tools/file-tools.js";
+import { parseHashlineEdits } from "../tools/hashline.js";
 import { executeMcpRouterWithStatus, type McpRouterArgs } from "../tools/mcp-router.js";
 import { cutMiddleUtf8 } from "../tools/truncate.js";
 import { buildInstructions } from "./instructions.js";
@@ -133,6 +135,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
     sessionId: string,
     name: string,
     rawArgs: Record<string, unknown>,
+    latestConfig: AppConfig,
   ): Promise<{ blocks: ToolResultBlock[]; isError: boolean }> => {
     switch (name) {
       case "read_file":
@@ -157,11 +160,15 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
         };
       case "edit_file":
         return {
-          blocks: await editFileTool({
-            Path: String(rawArgs.Path ?? ""),
-            Target: String(rawArgs.Target ?? ""),
-            Replacement: String(rawArgs.Replacement ?? ""),
-          }),
+          blocks: await editFileTool(
+            {
+              Path: String(rawArgs.Path ?? ""),
+              Edits: rawArgs.Edits !== undefined ? parseHashlineEdits(rawArgs.Edits) : undefined,
+              Target: typeof rawArgs.Target === "string" ? rawArgs.Target : undefined,
+              Replacement: typeof rawArgs.Replacement === "string" ? rawArgs.Replacement : undefined,
+            },
+            { allowLegacyFallback: latestConfig.context.allowLegacyEditFallback },
+          ),
           isError: false,
         };
       case "run_command": {
@@ -279,7 +286,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
 
       try {
         const wasOverHardBefore = readBudget.overHard();
-        const { blocks, isError } = await dispatchTool(sessionId, toolName, args);
+        const { blocks, isError } = await dispatchTool(sessionId, toolName, args, latestConfig);
         const finalBlocks = applyReadBudget(
           readBudget,
           toolName,

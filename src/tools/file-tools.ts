@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { applyHashlineEdits, formatHashLines, type HashlineEdit } from "./hashline.js";
 
 export type ToolResultBlock =
   | { type: "text"; text: string }
@@ -10,6 +11,23 @@ export type ToolResultBlock =
 const MAX_LINES = 800;
 const MAX_BYTES = 46_080;
 const fileLocks = new Map<string, Promise<unknown>>();
+
+function detectEol(raw: string): "\r\n" | "\n" {
+  const crlfMatches = raw.match(/\r\n/g)?.length ?? 0;
+  const lfOnlyMatches = raw.replace(/\r\n/g, "").match(/\n/g)?.length ?? 0;
+  return crlfMatches > 0 && crlfMatches >= lfOnlyMatches ? "\r\n" : "\n";
+}
+
+function splitFileLines(raw: string): { lines: string[]; hasTrailingNewline: boolean; eol: "\r\n" | "\n" } {
+  const eol = detectEol(raw);
+  const normalized = raw.replace(/\r\n/g, "\n");
+  const hasTrailingNewline = normalized.endsWith("\n");
+  if (normalized.length === 0) {
+    return { lines: [], hasTrailingNewline: false, eol };
+  }
+  const body = hasTrailingNewline ? normalized.slice(0, -1) : normalized;
+  return { lines: body.split("\n"), hasTrailingNewline, eol };
+}
 
 function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
   const prev = fileLocks.get(filePath) ?? Promise.resolve();
@@ -92,16 +110,16 @@ export async function readFileTool(args: {
   }
 
   const rawText = buf.toString("utf8");
-  const allLines = rawText.split(/\r?\n/);
+  const { lines: allLines } = splitFileLines(rawText);
   const totalLines = allLines.length;
+  if (totalLines === 0) {
+    return [{ type: "text", text: "Showing lines 0-0 of 0" }];
+  }
   const startLine = Math.max(1, args.StartLine ?? 1);
   const requestedEnd = args.EndLine ?? startLine + MAX_LINES - 1;
   const endLine = Math.min(totalLines, Math.min(requestedEnd, startLine + MAX_LINES - 1));
 
-  const numbered = allLines
-    .slice(startLine - 1, endLine)
-    .map((line, idx) => `${startLine + idx}: ${line}`)
-    .join("\n");
+  const numbered = formatHashLines(allLines.slice(startLine - 1, endLine), startLine);
   const numberedBuf = Buffer.from(numbered, "utf8");
   const { text, nextOffset } = sliceUtf8Safe(numberedBuf, args.ByteOffset ?? 0, MAX_BYTES);
 
@@ -141,44 +159,84 @@ export async function writeFileTool(args: {
   });
 }
 
-export async function editFileTool(args: {
+export interface EditFileArgs {
   Path: string;
-  Target: string;
-  Replacement: string;
-}): Promise<ToolResultBlock[]> {
-  if (!args.Target) {
+  Edits?: HashlineEdit[];
+  Target?: string;
+  Replacement?: string;
+}
+
+export interface EditFileOptions {
+  allowLegacyFallback?: boolean;
+}
+
+function applyLegacyReplace(
+  filePath: string,
+  raw: string,
+  target: string,
+  replacement: string,
+): { finalContent: string; summary: string } {
+  if (!target) {
     throw new Error("Target must be a non-empty string");
   }
+  const eol = detectEol(raw);
+  const normalizedRaw = raw.replace(/\r\n/g, "\n");
+  const normalizedTarget = target.replace(/\r\n/g, "\n");
+  const normalizedReplacement = replacement.replace(/\r\n/g, "\n");
+
+  const parts = normalizedRaw.split(normalizedTarget);
+  const occurrences = parts.length - 1;
+  if (occurrences === 0) {
+    throw new Error(`Target text not found in ${filePath}`);
+  }
+
+  const updatedLf = parts.join(normalizedReplacement);
+  const finalContent = eol === "\r\n" ? updatedLf.replace(/\n/g, "\r\n") : updatedLf;
+  const removedLines = normalizedTarget.split("\n").length * occurrences;
+  const addedLines = normalizedReplacement.split("\n").length * occurrences;
+  return {
+    finalContent,
+    summary: `Edited ${filePath} (${occurrences} replacement${occurrences === 1 ? "" : "s"}, +${addedLines}/-${removedLines})`,
+  };
+}
+
+export async function editFileTool(args: EditFileArgs, options?: EditFileOptions): Promise<ToolResultBlock[]> {
+  const hasEdits = args.Edits !== undefined;
+  const hasLegacy = args.Target !== undefined || args.Replacement !== undefined;
+
+  if (!hasEdits && !hasLegacy) {
+    throw new Error("edit_file requires a non-empty Edits array of hashline operations.");
+  }
+  if (!hasEdits && hasLegacy && !options?.allowLegacyFallback) {
+    throw new Error(
+      'Legacy Target/Replacement edit fallback is disabled. Use hashline Edits with LINE#HASH anchors from read_file, or enable "Allow legacy Target/Replacement fallback" in Patch Desk Settings (increases token usage).',
+    );
+  }
+
   const filePath = resolve(args.Path);
   return withFileLock(filePath, async () => {
     const raw = readFileSync(filePath, "utf8");
     const existingMode = statSync(filePath).mode & 0o777;
-    const crlfMatches = raw.match(/\r\n/g)?.length ?? 0;
-    const lfOnlyMatches = raw.replace(/\r\n/g, "").match(/\n/g)?.length ?? 0;
-    const eol = crlfMatches > 0 && crlfMatches >= lfOnlyMatches ? "\r\n" : "\n";
 
-    const normalizedRaw = raw.replace(/\r\n/g, "\n");
-    const normalizedTarget = args.Target.replace(/\r\n/g, "\n");
-    const normalizedReplacement = args.Replacement.replace(/\r\n/g, "\n");
-
-    const parts = normalizedRaw.split(normalizedTarget);
-    const occurrences = parts.length - 1;
-    if (occurrences === 0) {
-      throw new Error(`Target text not found in ${filePath}`);
+    if (!hasEdits) {
+      const { finalContent, summary } = applyLegacyReplace(filePath, raw, args.Target ?? "", args.Replacement ?? "");
+      writeFileSync(filePath, finalContent, "utf8");
+      chmodSync(filePath, existingMode);
+      return [{ type: "text", text: summary }];
     }
 
-    const updatedLf = parts.join(normalizedReplacement);
-    const finalContent = eol === "\r\n" ? updatedLf.replace(/\n/g, "\r\n") : updatedLf;
+    const { lines, hasTrailingNewline, eol } = splitFileLines(raw);
+    const result = applyHashlineEdits(lines, args.Edits ?? []);
+    const finalContent =
+      result.lines.length === 0
+        ? ""
+        : `${result.lines.join(eol)}${hasTrailingNewline ? eol : ""}`;
+
     writeFileSync(filePath, finalContent, "utf8");
     chmodSync(filePath, existingMode);
 
-    const removedLines = normalizedTarget.split("\n").length * occurrences;
-    const addedLines = normalizedReplacement.split("\n").length * occurrences;
-    return [
-      {
-        type: "text",
-        text: `Edited ${filePath} (${occurrences} replacement${occurrences === 1 ? "" : "s"}, +${addedLines}/-${removedLines})`,
-      },
-    ];
+    const summary = `Edited ${filePath} (${result.appliedCount} edit${result.appliedCount === 1 ? "" : "s"}, +${result.addedLines}/-${result.removedLines})`;
+    const text = result.contextPreview ? `${summary}\n${result.contextPreview}` : summary;
+    return [{ type: "text", text }];
   });
 }

@@ -17,6 +17,7 @@ describe("ConfigStore", () => {
     assert.deepEqual(cfg.commandGuard.denyRules, []);
     assert.deepEqual(cfg.commandGuard.allowRules, []);
     assert.equal(cfg.context.injectInDescriptions, true);
+    assert.equal(cfg.context.allowLegacyEditFallback, false);
     assert.equal(cfg.context.maxRulesChars, 3000);
     assert.equal(cfg.context.maxMcpChars, 1500);
     assert.equal(cfg.context.maxActiveWorkChars, 1500);
@@ -69,6 +70,7 @@ describe("ConfigStore", () => {
     assert.equal(loaded.commandGuard.mode, "enforce");
     assert.equal(loaded.commandGuard.stripSecretEnv, true);
     assert.equal(loaded.context.injectInDescriptions, true);
+    assert.equal(loaded.context.allowLegacyEditFallback, false);
     assert.equal(loaded.context.readBudgetHardChars, 250_000);
   });
 });

@@ -67,6 +67,7 @@ export interface CommandGuardSettings {
 
 export interface ContextSettings {
   injectInDescriptions: boolean;
+  allowLegacyEditFallback: boolean;
   maxRulesChars: number;
   maxMcpChars: number;
   activeWorkFile: string;

@@ -27,11 +27,66 @@ function capChars(text: string, maxChars: number): string {
   return `${text.slice(0, keep)}${suffix}`;
 }
 
+const EDITS_SCHEMA_PROPERTY = {
+  type: "array",
+  description: "Atomic line-anchored hashline edits applied bottom-up.",
+  items: {
+    type: "object",
+    properties: {
+      Op: {
+        type: "string",
+        enum: ["replace", "append", "prepend"],
+        description: "Edit operation: replace (Pos or Pos..End; omit/empty Lines to delete), append (after Pos or EOF), prepend (before Pos or BOF).",
+      },
+      Pos: {
+        type: "string",
+        description: "Start/target LINE#HASH anchor from read_file (required for replace; optional for append=EOF / prepend=BOF).",
+      },
+      End: {
+        type: "string",
+        description: "Optional inclusive end LINE#HASH anchor for range replace.",
+      },
+      Lines: {
+        type: "array",
+        items: { type: "string" },
+        description: "Replacement or inserted lines without LINE#HASH| prefixes. Omit or pass [] with Op=replace to delete.",
+      },
+    },
+    required: ["Op"],
+  },
+};
+
+const EDIT_FILE_DESCRIPTION_HASHLINE =
+  "Apply atomic hashline edits using LINE#HASH anchors from read_file while preserving LF/CRLF endings. Supports replace (single line Pos or range Pos..End; omit/empty Lines to delete), append (after Pos or EOF), and prepend (before Pos or BOF).";
+
+const EDIT_FILE_DESCRIPTION_WITH_FALLBACK =
+  "Apply atomic hashline edits using LINE#HASH anchors from read_file (preferred, saves tokens). Legacy Target/Replacement fallback is enabled for exact text replacement (consumes more tokens).";
+
+const EDIT_FILE_SCHEMA_HASHLINE = sanitizeGeminiSchema({
+  type: "object",
+  properties: {
+    Path: { type: "string", description: "File path to edit." },
+    Edits: EDITS_SCHEMA_PROPERTY,
+  },
+  required: ["Path", "Edits"],
+});
+
+const EDIT_FILE_SCHEMA_WITH_FALLBACK = sanitizeGeminiSchema({
+  type: "object",
+  properties: {
+    Path: { type: "string", description: "File path to edit." },
+    Edits: EDITS_SCHEMA_PROPERTY,
+    Target: { type: "string", description: "Legacy fallback only (higher token cost): exact text to replace." },
+    Replacement: { type: "string", description: "Legacy fallback only: replacement text for Target." },
+  },
+  required: ["Path"],
+});
+
 export const EXPOSED_TOOL_DEFINITIONS: readonly ExposedToolDefinition[] = [
   {
     name: "read_file",
     description:
-      "Read UTF-8 text files (paginated up to 800 lines / 46080 bytes) or multimodal binary files (PNG, JPEG, GIF, WebP, PDF, MP3, WAV, MP4).",
+      "Read UTF-8 text files formatted as LINE#HASH|content anchors for edit_file (paginated up to 800 lines / 46080 bytes) or multimodal binary files (PNG, JPEG, GIF, WebP, PDF, MP3, WAV, MP4).",
     inputSchema: sanitizeGeminiSchema({
       type: "object",
       properties: {
@@ -72,16 +127,8 @@ export const EXPOSED_TOOL_DEFINITIONS: readonly ExposedToolDefinition[] = [
   },
   {
     name: "edit_file",
-    description: "Replace exact text occurrences in a file while preserving LF/CRLF line endings.",
-    inputSchema: sanitizeGeminiSchema({
-      type: "object",
-      properties: {
-        Path: { type: "string", description: "File path to edit." },
-        Target: { type: "string", description: "Exact text to replace." },
-        Replacement: { type: "string", description: "Replacement text." },
-      },
-      required: ["Path", "Target", "Replacement"],
-    }),
+    description: EDIT_FILE_DESCRIPTION_HASHLINE,
+    inputSchema: EDIT_FILE_SCHEMA_HASHLINE,
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
@@ -220,11 +267,17 @@ export function buildExposedToolDefinitions(
   config: AppConfig,
   manager: UpstreamManager,
 ): ExposedToolDefinition[] {
-  if (!config.context.injectInDescriptions) {
-    return EXPOSED_TOOL_DEFINITIONS.map((tool) => ({ ...tool }));
-  }
-
   return EXPOSED_TOOL_DEFINITIONS.map((tool) => {
+    if (tool.name === "edit_file" && config.context.allowLegacyEditFallback) {
+      return {
+        ...tool,
+        description: EDIT_FILE_DESCRIPTION_WITH_FALLBACK,
+        inputSchema: EDIT_FILE_SCHEMA_WITH_FALLBACK,
+      };
+    }
+    if (!config.context.injectInDescriptions) {
+      return { ...tool };
+    }
     if (tool.name === "read_file") {
       return { ...tool, description: `${tool.description}${buildReadFileSuffix(config)}` };
     }

@@ -63,6 +63,7 @@ describe("web auth middleware & Express server", () => {
       assert.equal(settingsJson.ownerTokenPresent, true);
       assert.equal((settingsJson.commandGuard as Record<string, unknown>)?.mode, "enforce");
       assert.equal((settingsJson.context as Record<string, unknown>)?.injectInDescriptions, true);
+      assert.equal((settingsJson.context as Record<string, unknown>)?.allowLegacyEditFallback, false);
 
       // PUT /api/settings persists commandGuard + context and stays redacted
       const putSettingsRes = await fetch(`${base}/api/settings`, {
@@ -77,6 +78,7 @@ describe("web auth middleware & Express server", () => {
           },
           context: {
             injectInDescriptions: false,
+            allowLegacyEditFallback: true,
             recentActionsCount: 5,
             readBudgetSoftChars: 80_000,
             readBudgetHardChars: 160_000,
@@ -94,6 +96,7 @@ describe("web auth middleware & Express server", () => {
       const reloadedJson = (await reloadedRes.json()) as Record<string, unknown>;
       assert.deepEqual((reloadedJson.commandGuard as Record<string, unknown>)?.denyRules, ["docker system prune"]);
       assert.equal((reloadedJson.context as Record<string, unknown>)?.injectInDescriptions, false);
+      assert.equal((reloadedJson.context as Record<string, unknown>)?.allowLegacyEditFallback, true);
 
       // Rotate endpoint still returns newly minted token once
       const rotateRes = await fetch(`${base}/api/auth/rotate-owner-token`, { method: "POST" });

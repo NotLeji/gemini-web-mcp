@@ -45,6 +45,7 @@ export type CommandGuardConfig = z.infer<typeof CommandGuardConfigSchema>;
 
 export const ContextConfigSchema = z.object({
   injectInDescriptions: z.boolean().default(true),
+  allowLegacyEditFallback: z.boolean().default(false),
   maxRulesChars: z.number().int().min(500).max(12_000).default(3000),
   maxMcpChars: z.number().int().min(200).max(6_000).default(1500),
   activeWorkFile: z.string().default(join(homedir(), ".gemini-web-mcp", "active-work.md")),

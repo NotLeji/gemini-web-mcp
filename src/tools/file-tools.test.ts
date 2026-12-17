@@ -15,16 +15,46 @@ describe("file-tools", () => {
 
     const read = await readFileTool({ Path: file, StartLine: 1, EndLine: 2 });
     assert.equal(read[0]?.type, "text");
-    assert.match((read[0] as { text: string }).text, /1: alpha/);
+    const readText = (read[0] as { text: string }).text;
+    assert.match(readText, /Showing lines 1-2 of 3/);
+    const anchor1 = readText.match(/(1#[A-Z]{2})\|alpha/)?.[1];
+    const anchor2 = readText.match(/(2#[A-Z]{2})\|beta/)?.[1];
+    assert.ok(anchor1 && anchor2, `expected LINE#HASH|content anchors in:\n${readText}`);
 
-    // Review Focus #4: LF Target against CRLF file preserves CRLF
-    const edited = await editFileTool({ Path: file, Target: "alpha\nbeta", Replacement: "ALPHA\nBETA" });
-    assert.match((edited[0] as { text: string }).text, /\+2\/-2/);
+    // Hashline range replace against CRLF file preserves CRLF and trailing newline
+    const edited = await editFileTool({
+      Path: file,
+      Edits: [{ Op: "replace", Pos: anchor1, End: anchor2, Lines: ["ALPHA", "BETA"] }],
+    });
+    const editText = (edited[0] as { text: string }).text;
+    assert.match(editText, /\+2\/-2/);
+    assert.match(editText, /1#[A-Z]{2}\|ALPHA/);
     assert.equal(readFileSync(file, "utf8"), "ALPHA\r\nBETA\r\ngamma\r\n");
 
-    // Empty target or missing match errors cleanly
-    await assert.rejects(() => editFileTool({ Path: file, Target: "", Replacement: "x" }));
-    await assert.rejects(() => editFileTool({ Path: file, Target: "not-present", Replacement: "x" }));
+    // Stale anchor rejects atomically with updated anchor hints
+    await assert.rejects(
+      () => editFileTool({ Path: file, Edits: [{ Op: "replace", Pos: anchor1, Lines: ["NOPE"] }] }),
+      /Hash mismatch/,
+    );
+    assert.equal(readFileSync(file, "utf8"), "ALPHA\r\nBETA\r\ngamma\r\n");
+
+    // Legacy Target/Replacement fallback works only when explicitly enabled
+    await assert.rejects(
+      () => editFileTool({ Path: file, Target: "gamma", Replacement: "GAMMA" }),
+      /fallback is disabled/i,
+    );
+    const legacy = await editFileTool(
+      { Path: file, Target: "ALPHA\nBETA", Replacement: "one\ntwo" },
+      { allowLegacyFallback: true },
+    );
+    assert.match((legacy[0] as { text: string }).text, /\+2\/-2/);
+    assert.equal(readFileSync(file, "utf8"), "one\r\ntwo\r\ngamma\r\n");
+
+    // Empty target or missing match errors cleanly in legacy mode
+    await assert.rejects(() => editFileTool({ Path: file, Target: "", Replacement: "x" }, { allowLegacyFallback: true }));
+    await assert.rejects(() =>
+      editFileTool({ Path: file, Target: "not-present", Replacement: "x" }, { allowLegacyFallback: true }),
+    );
   });
 
   it("returns inline image block when reading a PNG file", async () => {

@@ -307,6 +307,43 @@ describe("MCP handler & instructions", () => {
       const secondText = secondRead.result.content[0]?.text ?? "";
       assert.ok(secondText.length < firstText.length / 2, "hard budget should downgrade full read to compact preview");
       assert.match(secondText, /Read budget hard limit/i);
+
+      // End-to-end hashline edit_file and allowLegacyEditFallback gate over /mcp
+      const editTarget = join(dir, "sample.ts");
+      writeFileSync(editTarget, "const a = 1;\nconst b = 2;\n", "utf8");
+      const readSample = await callTool("read_file", { Path: editTarget, StartLine: 1, EndLine: 2 });
+      const sampleText = readSample.result.content[0]?.text ?? "";
+      const anchorA = sampleText.match(/(1#[A-Z]{2})\|const a = 1;/)?.[1];
+      assert.ok(anchorA, `expected hashline anchor in:\n${sampleText}`);
+
+      const hashEdit = await callTool("edit_file", {
+        Path: editTarget,
+        Edits: [{ Op: "replace", Pos: anchorA, Lines: ["const a = 42;"] }],
+      });
+      assert.equal(hashEdit.result.isError, undefined);
+      assert.match(hashEdit.result.content[0]?.text ?? "", /1#[A-Z]{2}\|const a = 42;/);
+
+      // Legacy Target/Replacement blocked by default
+      const legacyBlocked = await callTool("edit_file", {
+        Path: editTarget,
+        Target: "const b = 2;",
+        Replacement: "const b = 99;",
+      });
+      assert.equal(legacyBlocked.result.isError, true);
+      assert.match(legacyBlocked.result.content[0]?.text ?? "", /fallback is disabled/i);
+
+      // Legacy Target/Replacement succeeds once allowLegacyEditFallback is enabled
+      configStore.save({
+        ...configStore.load(),
+        context: { ...configStore.load().context, allowLegacyEditFallback: true },
+      });
+      const legacyAllowed = await callTool("edit_file", {
+        Path: editTarget,
+        Target: "const b = 2;",
+        Replacement: "const b = 99;",
+      });
+      assert.equal(legacyAllowed.result.isError, undefined);
+      assert.match(legacyAllowed.result.content[0]?.text ?? "", /\+1\/-1/);
     } finally {
       server.close();
       await runner.shutdownAll();

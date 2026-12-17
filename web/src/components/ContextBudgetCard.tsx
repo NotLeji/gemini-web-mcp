@@ -54,6 +54,22 @@ export function ContextBudgetCard({
         </span>
       </label>
 
+      <label className="bay-well px-3.5 py-3 flex items-start gap-3 cursor-pointer">
+        <input
+          id="cfg-legacy-edit-fallback"
+          type="checkbox"
+          className="mt-1 h-4 w-4 accent-[var(--accent)]"
+          checked={context.allowLegacyEditFallback}
+          onChange={(e) => onContextChange({ ...context, allowLegacyEditFallback: e.target.checked })}
+        />
+        <span>
+          <span className="block text-sm font-semibold">Allow legacy Target/Replacement fallback on edit_file</span>
+          <span className="block text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+            Expose optional Target and Replacement parameters alongside hashline Edits. Warning: enabling this consumes more tokens because the schema grows and the model may fall back to re-emitting full old code blocks.
+          </span>
+        </span>
+      </label>
+
       <div>
         <label htmlFor="cfg-active-work" className="block text-sm font-semibold mb-1">
           Active Work File
