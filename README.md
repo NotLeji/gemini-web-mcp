@@ -7,7 +7,7 @@ A self-hosted, single-runtime Node.js/TypeScript Model Context Protocol (MCP) ga
 ## Key Features
 
 - **Fixed 6-Tool Surface with MCP Annotations:** One-time permission approval in Gemini Web regardless of how many upstream MCP servers you add, toggle, or edit, with proper `readOnlyHint`/`destructiveHint`/`idempotentHint`/`openWorldHint` annotations on all 6 tools.
-- **Native Local Tools (`agy`):** Paginated UTF-8 & multimodal binary `read_file`, safe `write_file`, CRLF-preserving `edit_file`, real PTY `run_command` with 45s smart hold, secret env stripping, customizable blacklist Command Guard, UTF-8 middle truncation, and `manage_task`.
+- **Native Local Tools (`agy`):** Paginated UTF-8 `LINE#HASH|content` & multimodal binary `read_file`, safe `write_file`, OMP-style atomic hashline `edit_file` (with CRLF preservation and opt-in legacy `Target`/`Replacement` fallback), real PTY `run_command` with 45s smart hold, secret env stripping, customizable blacklist Command Guard, UTF-8 middle truncation, and `manage_task`.
 - **Compaction-Resilient Context & Read Budget:** Injects capped rules, skill index, live `active-work.md`, enabled upstream server summaries, and recent activity tail into tool descriptions every turn so Gemini Web recovers after chat compaction, paired with a rolling read budget (120k soft / 250k hard in 120s).
 - **Standalone Upstream MCP Aggregator:** Manage `stdio` and Streamable `http` upstream MCP servers with lazy on-demand connections, offline error isolation, Gemini JSON Schema sanitization, and zero-reconnect hot reload.
 - **Gemini-Safe OAuth 2.1 + PKCE:** Dynamic Client Registration (RFC 7591), RFC 9728/8414 metadata, Owner Password approval gate (`/oauth/approve`), 30-day persistent `node:sqlite` tokens, and a **300-second refresh-token rotation grace window** so concurrent Gemini subagents never hit `401` races.
@@ -155,9 +155,9 @@ Open `http://127.0.0.1:<port>/web/` (direct loopback requires no login; remote a
 
 | Tool | Purpose |
 | :--- | :--- |
-| `read_file` | Paginated UTF-8 text reads (800 lines / 46,080 bytes + `ByteOffset`) and multimodal binary reads (`PNG`, `JPEG`, `GIF`, `WebP`, `PDF`, `MP3`, `WAV`, `MP4`) |
+| `read_file` | Paginated UTF-8 text reads formatted as `LINE#HASH\|content` anchors for `edit_file` (800 lines / 46,080 bytes + `ByteOffset`) and multimodal binary reads (`PNG`, `JPEG`, `GIF`, `WebP`, `PDF`, `MP3`, `WAV`, `MP4`) |
 | `write_file` | Create, overwrite (`Overwrite: true`), or newline-append (`Append: true`) files with automatic parent directory creation and mode preservation |
-| `edit_file` | Exact replacement across occurrences with per-file async lock and automatic `LF`/`CRLF` preservation |
+| `edit_file` | Atomic bottom-up hashline edits (`replace`, `append`, `prepend`) using `LINE#HASH` anchors with stale-hash rejection, fresh anchor hints, per-file async lock, `LF`/`CRLF` preservation, and opt-in legacy `Target`/`Replacement` fallback |
 | `run_command` | Execute shell commands in a detached 80x24 PTY with 45s smart hold, ANSI stripping, and 10 KiB head/tail cap (full output saved to disk) |
 | `manage_task` | `list`, `status` (holds up to 45s), `send_input`, and `kill` (process-group `SIGKILL`) for background tasks in the current session |
 | `mcp` | Unified upstream router: `Action: "list_servers"`, `Action: "list_tools"` (with optional `Query` filter), and `Action: "call_tool"` (`ArgumentsJson`) |
@@ -174,6 +174,7 @@ You are connected to my local machine through the `gwmcp` MCP gateway (fixed 6-t
 ### Tool Usage Rules
 1. **Local Files & Shell:**
    - Use `read_file`, `write_file`, and `edit_file` directly for reading and modifying files.
+   - `read_file` formats text lines as `LINE#HASH|content` (e.g. `12#VR|export function foo() {`). Use `edit_file` with hashline `Edits: [{ Op: "replace"|"append"|"prepend", Pos?: "LINE#HASH", End?: "LINE#HASH", Lines?: string[] }]` (omit or pass `[]` on `replace` to delete; never repeat `LINE#HASH|` prefixes in `Lines`). If `edit_file` returns a `Hash mismatch`, retry immediately using the updated `>>> LINE#HASH|content` anchors in the error. Legacy `Target`/`Replacement` fallback is off by default to save tokens (toggleable in Patch Desk Settings).
    - Use `run_command` for shell commands and wrap commands with `rtk <cmd>` for condensed output (use `rtk proxy <cmd>` only if output is unusable). Fast commands (<45s) finish in a single turn. If a command returns a `TaskId`, monitor or stop it with `manage_task` (`status`, `send_input`, `kill`).
    - Always verify claims by reading files or running checks instead of guessing.
 
