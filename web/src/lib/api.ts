@@ -78,6 +78,14 @@ export interface ContextSettings {
   readBudgetHardChars: number;
 }
 
+export interface MediaSettings {
+  maxWidth: number;
+  jpegQuality: number;
+  ttlMs: number;
+  maxItems: number;
+  maxTotalBytes: number;
+}
+
 export interface SettingsPayload {
   port: number;
   host: string;
@@ -90,6 +98,7 @@ export interface SettingsPayload {
   skillDirs: string[];
   commandGuard: CommandGuardSettings;
   context: ContextSettings;
+  media: MediaSettings;
   ownerTokenPresent: boolean;
 }
 

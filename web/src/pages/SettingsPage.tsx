@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CommandGuardCard } from "../components/CommandGuardCard";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { ContextBudgetCard } from "../components/ContextBudgetCard";
+import { MediaSettingsCard } from "../components/MediaSettingsCard";
 import { OwnerVaultCard } from "../components/OwnerVaultCard";
 import { api, ApiUnauthorizedError, type OAuthClientItem, type SettingsPayload } from "../lib/api";
 import { copyToClipboard } from "../lib/clipboard";
@@ -42,6 +43,11 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
   const [recentActionsText, setRecentActionsText] = useState("8");
   const [softBudgetText, setSoftBudgetText] = useState("120000");
   const [hardBudgetText, setHardBudgetText] = useState("250000");
+  const [mediaMaxWidthText, setMediaMaxWidthText] = useState("1280");
+  const [mediaQualityText, setMediaQualityText] = useState("72");
+  const [mediaTtlSecText, setMediaTtlSecText] = useState("600");
+  const [mediaMaxItemsText, setMediaMaxItemsText] = useState("64");
+  const [mediaMaxMbText, setMediaMaxMbText] = useState("32");
 
   const syncTextBuffers = (s: SettingsPayload) => {
     setSkillDirsText(s.skillDirs.join("\n"));
@@ -51,6 +57,11 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
     setRecentActionsText(String(s.context.recentActionsCount));
     setSoftBudgetText(String(s.context.readBudgetSoftChars));
     setHardBudgetText(String(s.context.readBudgetHardChars));
+    setMediaMaxWidthText(String(s.media.maxWidth));
+    setMediaQualityText(String(s.media.jpegQuality));
+    setMediaTtlSecText(String(Math.round(s.media.ttlMs / 1000)));
+    setMediaMaxItemsText(String(s.media.maxItems));
+    setMediaMaxMbText(String(Math.round(s.media.maxTotalBytes / 1_048_576)));
   };
 
   const load = useCallback(async () => {
@@ -97,6 +108,14 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
           recentActionsCount: parseIntField(recentActionsText, settings.context.recentActionsCount, 0, 20),
           readBudgetSoftChars: parseIntField(softBudgetText, settings.context.readBudgetSoftChars, 10_000, 1_000_000),
           readBudgetHardChars: parseIntField(hardBudgetText, settings.context.readBudgetHardChars, 20_000, 2_000_000),
+        },
+        media: {
+          maxWidth: parseIntField(mediaMaxWidthText, settings.media.maxWidth, 128, 4096),
+          jpegQuality: parseIntField(mediaQualityText, settings.media.jpegQuality, 20, 95),
+          ttlMs: parseIntField(mediaTtlSecText, Math.round(settings.media.ttlMs / 1000), 30, 3600) * 1000,
+          maxItems: parseIntField(mediaMaxItemsText, settings.media.maxItems, 4, 512),
+          maxTotalBytes:
+            parseIntField(mediaMaxMbText, Math.round(settings.media.maxTotalBytes / 1_048_576), 1, 512) * 1_048_576,
         },
       });
       setSettings(updated);
@@ -285,6 +304,19 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
                 onGuardChange={(commandGuard) => setSettings({ ...settings, commandGuard })}
                 onDenyRulesChange={setDenyRulesText}
                 onAllowRulesChange={setAllowRulesText}
+              />
+
+              <MediaSettingsCard
+                maxWidthText={mediaMaxWidthText}
+                qualityText={mediaQualityText}
+                ttlSecText={mediaTtlSecText}
+                maxItemsText={mediaMaxItemsText}
+                maxMbText={mediaMaxMbText}
+                onMaxWidthChange={setMediaMaxWidthText}
+                onQualityChange={setMediaQualityText}
+                onTtlSecChange={setMediaTtlSecText}
+                onMaxItemsChange={setMediaMaxItemsText}
+                onMaxMbChange={setMediaMaxMbText}
               />
 
               <ContextBudgetCard

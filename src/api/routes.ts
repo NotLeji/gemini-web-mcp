@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   CommandGuardConfigSchema,
   ContextConfigSchema,
+  MediaConfigSchema,
   UpstreamServerSchema,
   type AppConfig,
 } from "../config/schema.js";
@@ -205,6 +206,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     skillDirs: cfg.skillDirs,
     commandGuard: cfg.commandGuard,
     context: cfg.context,
+    media: cfg.media,
     ownerTokenPresent: Boolean(deps.configStore.getOwnerToken()),
   });
 
@@ -225,6 +227,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         body.context && typeof body.context === "object"
           ? ContextConfigSchema.parse({ ...current.context, ...body.context })
           : current.context;
+      const nextMedia =
+        body.media && typeof body.media === "object"
+          ? MediaConfigSchema.parse({ ...current.media, ...body.media })
+          : current.media;
       const saved = deps.configStore.save({
         ...current,
         port: typeof body.port === "number" ? body.port : current.port,
@@ -244,6 +250,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           : current.skillDirs,
         commandGuard: nextCommandGuard,
         context: nextContext,
+        media: nextMedia,
       });
       res.json(toSettingsResponse(saved));
     } catch (err) {

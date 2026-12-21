@@ -8,6 +8,7 @@ import { ConfigStore } from "../config/store.js";
 import { StateDb } from "../db/state-db.js";
 import { CommandRunner } from "../tools/command-runner.js";
 import { UpstreamManager } from "../aggregator/manager.js";
+import { createMediaRouter, MediaStore } from "../media/media-store.js";
 import { buildInstructions } from "./instructions.js";
 import { createMcpHandler, EXPOSED_TOOL_DEFINITIONS } from "./mcp-handler.js";
 
@@ -248,9 +249,11 @@ describe("MCP handler & instructions", () => {
       stripSecretEnv: configStore.load().commandGuard.stripSecretEnv,
     }));
     const manager = new UpstreamManager({});
-    const mcp = createMcpHandler({ configStore, db, commandRunner: runner, upstreamManager: manager });
+    const mediaStore = new MediaStore(configStore.load().media);
+    const mcp = createMcpHandler({ configStore, db, commandRunner: runner, upstreamManager: manager, mediaStore });
     const app = express();
     app.use(express.json());
+    app.use("/media", createMediaRouter(mediaStore));
     app.use("/mcp", mcp.router);
 
     const server = await new Promise<import("node:http").Server>((res) => {
@@ -344,10 +347,37 @@ describe("MCP handler & instructions", () => {
       });
       assert.equal(legacyAllowed.result.isError, undefined);
       assert.match(legacyAllowed.result.content[0]?.text ?? "", /\+1\/-1/);
+
+      // End-to-end read_file on PNG returns compact text + Markdown URL (no raw base64)
+      const imgFile = join(dir, "sample.png");
+      const pngBuf = Buffer.alloc(24);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngBuf, 0);
+      pngBuf.writeUInt32BE(13, 8);
+      pngBuf.write("IHDR", 12, "ascii");
+      pngBuf.writeUInt32BE(64, 16);
+      pngBuf.writeUInt32BE(48, 20);
+      writeFileSync(imgFile, pngBuf);
+
+      const imgRead = await callTool("read_file", { Path: imgFile });
+      assert.equal(imgRead.result.isError, undefined);
+      const imgBlock = imgRead.result.content[0];
+      assert.equal(imgBlock?.type, "text");
+      const imgText = imgBlock?.text ?? "";
+      assert.match(imgText, /\[Image: sample\.png \|/);
+      const mediaUrl = imgText.match(/URL: (http:\/\/[^\s]+\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+)/)?.[1];
+      assert.ok(mediaUrl, `expected ephemeral URL in:\n${imgText}`);
+      assert.match(imgText, /!\[sample\.png\]\(http:\/\/[^\s]+\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+\)/);
+      assert.equal(imgText.includes(pngBuf.toString("base64")), false, "must not leak raw base64");
+
+      const fetched = await fetch(mediaUrl);
+      assert.equal(fetched.status, 200);
+      assert.equal(fetched.headers.get("x-content-type-options"), "nosniff");
+      assert.ok((await fetched.arrayBuffer()).byteLength > 0);
     } finally {
       server.close();
       await runner.shutdownAll();
       await manager.closeAll();
+      mediaStore.clear();
       db.close();
     }
   });

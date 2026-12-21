@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import { Router } from "express";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -7,6 +8,8 @@ import type { UpstreamManager } from "../aggregator/manager.js";
 import type { AppConfig } from "../config/schema.js";
 import type { ConfigStore } from "../config/store.js";
 import type { ActivityEntry, StateDb } from "../db/state-db.js";
+import { materializeMediaBlocks, MediaStore } from "../media/media-store.js";
+import { resolvePublicBaseUrl } from "../oauth/routes.js";
 import { classifyCommand } from "../security/guard/classify.js";
 import type { CommandRunner } from "../tools/command-runner.js";
 import { editFileTool, readFileTool, writeFileTool, type ToolResultBlock } from "../tools/file-tools.js";
@@ -26,6 +29,7 @@ export interface McpHandlerDeps {
   db: StateDb;
   commandRunner: CommandRunner;
   upstreamManager: UpstreamManager;
+  mediaStore?: MediaStore;
 }
 
 export interface McpHandlerController {
@@ -112,6 +116,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
   const sessions = new Map<string, number>();
   const listeners = new Set<(entry: ActivityEntry) => void>();
   const readBudget = new ReadBudget();
+  const mediaStore = deps.mediaStore ?? new MediaStore(deps.configStore.load().media);
 
   const pruneSessions = (): void => {
     const cutoff = Date.now() - SESSION_ACTIVE_WINDOW_MS;
@@ -218,6 +223,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
     sessions.set(sessionId, Date.now());
 
     const config = deps.configStore.load();
+    const baseUrl = resolvePublicBaseUrl(req, deps.configStore);
     const rpcMethod =
       req.body && typeof req.body === "object" && "method" in req.body
         ? String((req.body as { method?: unknown }).method ?? "")
@@ -287,11 +293,25 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
       try {
         const wasOverHardBefore = readBudget.overHard();
         const { blocks, isError } = await dispatchTool(sessionId, toolName, args, latestConfig);
+        mediaStore.configure(latestConfig.media);
+        const mediaLabel =
+          toolName === "read_file"
+            ? basename(String(args.Path ?? "")) || "file"
+            : toolName === "mcp"
+              ? [upstreamServer, upstreamTool].filter(Boolean).join("/") || "media"
+              : toolName;
+        const materializedBlocks = await materializeMediaBlocks(
+          blocks,
+          mediaStore,
+          baseUrl,
+          latestConfig.media,
+          mediaLabel,
+        );
         const finalBlocks = applyReadBudget(
           readBudget,
           toolName,
           args,
-          blocks,
+          materializedBlocks,
           wasOverHardBefore,
           latestConfig.context.readBudgetHardChars,
         );

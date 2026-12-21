@@ -10,6 +10,7 @@ import { createApiRouter } from "./api/routes.js";
 import { ConfigStore } from "./config/store.js";
 import { StateDb } from "./db/state-db.js";
 import { createMcpHandler } from "./mcp/mcp-handler.js";
+import { createMediaRouter, MediaStore } from "./media/media-store.js";
 import { OAuthService } from "./oauth/provider.js";
 import { createOAuthRouter, resolvePublicBaseUrl } from "./oauth/routes.js";
 import { CommandRunner } from "./tools/command-runner.js";
@@ -27,6 +28,7 @@ export interface AppContext {
   oauth: OAuthService;
   commandRunner: CommandRunner;
   upstreamManager: UpstreamManager;
+  mediaStore: MediaStore;
   shutdown: () => Promise<void>;
 }
 
@@ -58,7 +60,8 @@ export function createApp(options: CreateAppOptions = {}): AppContext {
     };
   });
   const upstreamManager = new UpstreamManager(initialConfig.mcpServers);
-  const mcpHandler = createMcpHandler({ configStore, db, commandRunner, upstreamManager });
+  const mediaStore = new MediaStore(initialConfig.media);
+  const mcpHandler = createMcpHandler({ configStore, db, commandRunner, upstreamManager, mediaStore });
 
   let activePort = options.port ?? initialConfig.port;
 
@@ -67,6 +70,7 @@ export function createApp(options: CreateAppOptions = {}): AppContext {
   app.use(express.urlencoded({ extended: false }));
 
   app.use(createOAuthRouter(oauth, configStore));
+  app.use("/media", createMediaRouter(mediaStore));
 
   // Bearer-protected /mcp endpoint with RFC 9728 WWW-Authenticate header
   app.use("/mcp", (req, res, next) => {
@@ -130,6 +134,7 @@ export function createApp(options: CreateAppOptions = {}): AppContext {
     closed = true;
     await commandRunner.shutdownAll();
     await upstreamManager.closeAll();
+    mediaStore.clear();
     db.close();
   };
 
@@ -140,6 +145,7 @@ export function createApp(options: CreateAppOptions = {}): AppContext {
     oauth,
     commandRunner,
     upstreamManager,
+    mediaStore,
     shutdown,
   };
 }

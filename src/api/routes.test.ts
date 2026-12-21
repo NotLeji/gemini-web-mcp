@@ -64,6 +64,9 @@ describe("web auth middleware & Express server", () => {
       assert.equal((settingsJson.commandGuard as Record<string, unknown>)?.mode, "enforce");
       assert.equal((settingsJson.context as Record<string, unknown>)?.injectInDescriptions, true);
       assert.equal((settingsJson.context as Record<string, unknown>)?.allowLegacyEditFallback, false);
+      assert.equal((settingsJson.media as Record<string, unknown>)?.maxWidth, 1280);
+      assert.equal((settingsJson.media as Record<string, unknown>)?.jpegQuality, 72);
+      assert.equal((settingsJson.media as Record<string, unknown>)?.ttlMs, 600_000);
 
       // PUT /api/settings persists commandGuard + context and stays redacted
       const putSettingsRes = await fetch(`${base}/api/settings`, {
@@ -83,6 +86,13 @@ describe("web auth middleware & Express server", () => {
             readBudgetSoftChars: 80_000,
             readBudgetHardChars: 160_000,
           },
+          media: {
+            maxWidth: 960,
+            jpegQuality: 65,
+            ttlMs: 300_000,
+            maxItems: 32,
+            maxTotalBytes: 16_777_216,
+          },
         }),
       });
       assert.equal(putSettingsRes.status, 200);
@@ -97,6 +107,13 @@ describe("web auth middleware & Express server", () => {
       assert.deepEqual((reloadedJson.commandGuard as Record<string, unknown>)?.denyRules, ["docker system prune"]);
       assert.equal((reloadedJson.context as Record<string, unknown>)?.injectInDescriptions, false);
       assert.equal((reloadedJson.context as Record<string, unknown>)?.allowLegacyEditFallback, true);
+      assert.deepEqual(reloadedJson.media, {
+        maxWidth: 960,
+        jpegQuality: 65,
+        ttlMs: 300_000,
+        maxItems: 32,
+        maxTotalBytes: 16_777_216,
+      });
 
       // Rotate endpoint still returns newly minted token once
       const rotateRes = await fetch(`${base}/api/auth/rotate-owner-token`, { method: "POST" });

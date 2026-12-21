@@ -58,6 +58,16 @@ export const ContextConfigSchema = z.object({
 
 export type ContextConfig = z.infer<typeof ContextConfigSchema>;
 
+export const MediaConfigSchema = z.object({
+  maxWidth: z.number().int().min(128).max(4096).default(1280),
+  jpegQuality: z.number().int().min(20).max(95).default(72),
+  ttlMs: z.number().int().min(30_000).max(3_600_000).default(600_000),
+  maxItems: z.number().int().min(4).max(512).default(64),
+  maxTotalBytes: z.number().int().min(1_048_576).max(536_870_912).default(33_554_432),
+});
+
+export type MediaConfig = z.infer<typeof MediaConfigSchema>;
+
 export const AppConfigSchema = z.object({
   port: z.number().int().min(1).max(65535).default(7676),
   host: z.string().min(1).default("127.0.0.1"),
@@ -74,6 +84,7 @@ export const AppConfigSchema = z.object({
   mcpServers: z.record(z.string(), UpstreamServerSchema).default({}),
   commandGuard: CommandGuardConfigSchema.default(() => CommandGuardConfigSchema.parse({})),
   context: ContextConfigSchema.default(() => ContextConfigSchema.parse({})),
+  media: MediaConfigSchema.default(() => MediaConfigSchema.parse({})),
 });
 
 export type AppConfig = z.infer<typeof AppConfigSchema>;
