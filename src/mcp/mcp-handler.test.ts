@@ -66,11 +66,6 @@ describe("MCP handler & instructions", () => {
       const initialManageTaskDesc = initialList.result.tools.find((t) => t.name === "manage_task")?.description;
       assert.ok(initialManageTaskDesc);
 
-      // GET /mcp returns 405 with Allow: POST
-      const getRes = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "GET" });
-      assert.equal(getRes.status, 405);
-      assert.equal(getRes.headers.get("allow"), "POST");
-
       // Stateless run_command + manage_task without Mcp-Session-Id shares stable session key
       const startRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
         method: "POST",
@@ -378,6 +373,62 @@ describe("MCP handler & instructions", () => {
       await runner.shutdownAll();
       await manager.closeAll();
       mediaStore.clear();
+      db.close();
+    }
+  });
+
+  it("serves SSE keep-alive stream on GET /mcp with periodic pings and clean disconnect", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gwmcp-mcp-sse-"));
+    const configStore = new ConfigStore(dir);
+    const db = new StateDb(configStore.paths.dbFile);
+    const runner = new CommandRunner(() => configStore.load());
+    const manager = new UpstreamManager({});
+    const mcp = createMcpHandler({
+      configStore,
+      db,
+      commandRunner: runner,
+      upstreamManager: manager,
+      sseKeepAliveMs: 25,
+    });
+    const app = express();
+    app.use(express.json());
+    app.use("/mcp", mcp.router);
+
+    const server = await new Promise<import("node:http").Server>((res) => {
+      const s = app.listen(0, "127.0.0.1", () => res(s));
+    });
+    const port = (server.address() as import("node:net").AddressInfo).port;
+    const controller = new AbortController();
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "GET",
+        headers: { accept: "text/event-stream" },
+        signal: controller.signal,
+      });
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get("content-type") ?? "", /text\/event-stream/i);
+      assert.match(res.headers.get("cache-control") ?? "", /no-cache/i);
+      assert.equal(res.headers.get("x-accel-buffering"), "no");
+      assert.ok(res.body, "expected readable SSE stream body");
+
+      reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let received = "";
+      const deadline = Date.now() + 2_000;
+      while (Date.now() < deadline && !(received.includes(": connected") && received.includes(": ping"))) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        received += decoder.decode(chunk.value, { stream: true });
+      }
+      assert.match(received, /: connected\n\n/);
+      assert.match(received, /: ping\n\n/);
+    } finally {
+      controller.abort();
+      await reader?.cancel().catch(() => {});
+      await new Promise<void>((res) => server.close(() => res()));
+      await runner.shutdownAll();
+      await manager.closeAll();
       db.close();
     }
   });

@@ -16,6 +16,7 @@ import { editFileTool, readFileTool, writeFileTool, type ToolResultBlock } from 
 import { parseHashlineEdits } from "../tools/hashline.js";
 import { executeMcpRouterWithStatus, type McpRouterArgs } from "../tools/mcp-router.js";
 import { cutMiddleUtf8 } from "../tools/truncate.js";
+import { openSseStream } from "../sse.js";
 import { buildInstructions } from "./instructions.js";
 import { ReadBudget } from "./read-budget.js";
 import { buildExposedToolDefinitions, EXPOSED_TOOL_DEFINITIONS, formatRecentActions } from "./tool-definitions.js";
@@ -30,6 +31,7 @@ export interface McpHandlerDeps {
   commandRunner: CommandRunner;
   upstreamManager: UpstreamManager;
   mediaStore?: MediaStore;
+  sseKeepAliveMs?: number;
 }
 
 export interface McpHandlerController {
@@ -344,8 +346,12 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
     res.status(204).end();
   });
 
-  router.get("/", (_req, res) => {
-    res.status(405).set("Allow", "POST").json({ error: "Method Not Allowed. Use POST /mcp." });
+  router.get("/", (req, res) => {
+    const incomingId = req.header("mcp-session-id")?.trim();
+    if (incomingId) {
+      sessions.set(incomingId, Date.now());
+    }
+    openSseStream(req, res, { keepAliveMs: deps.sseKeepAliveMs });
   });
 
   return {

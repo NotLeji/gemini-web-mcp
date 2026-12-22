@@ -11,6 +11,7 @@ import type { StateDb } from "../db/state-db.js";
 import type { UpstreamManager } from "../aggregator/manager.js";
 import type { McpHandlerController } from "../mcp/mcp-handler.js";
 import type { OAuthService } from "../oauth/provider.js";
+import { openSseStream } from "../sse.js";
 import type { CommandRunner } from "../tools/command-runner.js";
 import {
   clearSessionCookieHeader,
@@ -174,23 +175,13 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
   });
 
   router.get("/events", (req, res) => {
-    res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
-    res.flushHeaders?.();
-    res.write(": connected\n\n");
-
-    const unsubscribe = deps.mcpHandler.subscribeActivity((entry) => {
-      res.write(`event: activity\ndata: ${JSON.stringify(entry)}\n\n`);
+    let unsubscribe = (): void => {};
+    const stream = openSseStream(req, res, {
+      keepAliveMs: 25_000,
+      onClose: () => unsubscribe(),
     });
-    const heartbeat = setInterval(() => {
-      res.write(": ping\n\n");
-    }, 25_000);
-
-    req.on("close", () => {
-      clearInterval(heartbeat);
-      unsubscribe();
-      res.end();
+    unsubscribe = deps.mcpHandler.subscribeActivity((entry) => {
+      stream.write(`event: activity\ndata: ${JSON.stringify(entry)}\n\n`);
     });
   });
 
