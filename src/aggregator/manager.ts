@@ -244,7 +244,17 @@ export class UpstreamManager {
 
   async closeAll(): Promise<void> {
     const closing = Promise.allSettled([...this.servers.values()].map((entry) => this.disconnectEntry(entry)));
-    await Promise.race([closing, new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        closing,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 2000);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   private requireEnabledEntry(serverId: string): ManagedUpstream {

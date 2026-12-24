@@ -109,6 +109,18 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.json({ servers });
   });
 
+  const upsertServer = async (id: string, body: Record<string, unknown>) => {
+    const rawServer = body.server && typeof body.server === "object" ? body.server : body;
+    const parsed = UpstreamServerSchema.parse(rawServer);
+    const cfg = deps.configStore.load();
+    const next = deps.configStore.save({
+      ...cfg,
+      mcpServers: { ...cfg.mcpServers, [id]: parsed },
+    });
+    await deps.upstreamManager.syncConfig(next.mcpServers);
+    return parsed;
+  };
+
   router.post("/servers", async (req, res) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -117,14 +129,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         res.status(400).json({ error: "Server id is required" });
         return;
       }
-      const rawServer = body.server && typeof body.server === "object" ? body.server : body;
-      const parsed = UpstreamServerSchema.parse(rawServer);
-      const cfg = deps.configStore.load();
-      const next = deps.configStore.save({
-        ...cfg,
-        mcpServers: { ...cfg.mcpServers, [id]: parsed },
-      });
-      await deps.upstreamManager.syncConfig(next.mcpServers);
+      const parsed = await upsertServer(id, body);
       res.status(201).json({ id, server: parsed });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : "Invalid server config" });
@@ -135,14 +140,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     try {
       const id = String(req.params.id ?? "").trim();
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const rawServer = body.server && typeof body.server === "object" ? body.server : body;
-      const parsed = UpstreamServerSchema.parse(rawServer);
-      const cfg = deps.configStore.load();
-      const next = deps.configStore.save({
-        ...cfg,
-        mcpServers: { ...cfg.mcpServers, [id]: parsed },
-      });
-      await deps.upstreamManager.syncConfig(next.mcpServers);
+      const parsed = await upsertServer(id, body);
       res.json({ id, server: parsed });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : "Invalid server config" });
@@ -175,14 +173,24 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
   });
 
   router.get("/events", (req, res) => {
+    let closed = false;
     let unsubscribe = (): void => {};
     const stream = openSseStream(req, res, {
       keepAliveMs: 25_000,
-      onClose: () => unsubscribe(),
+      onClose: () => {
+        closed = true;
+        unsubscribe();
+      },
     });
+    if (closed || res.writableEnded || res.destroyed) {
+      return;
+    }
     unsubscribe = deps.mcpHandler.subscribeActivity((entry) => {
       stream.write(`event: activity\ndata: ${JSON.stringify(entry)}\n\n`);
     });
+    if (closed || res.writableEnded || res.destroyed) {
+      unsubscribe();
+    }
   });
 
   const toSettingsResponse = (cfg: AppConfig) => ({

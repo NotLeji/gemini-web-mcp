@@ -210,7 +210,7 @@ export function ServersPage({ onUnauthorized }: ServersPageProps) {
         <div data-stagger className="bay-panel p-6 sm:p-8 flex flex-col items-start gap-3">
           <h2 className="text-lg font-bold">No upstream servers patched</h2>
           <p className="text-sm m-0 max-w-xl" style={{ color: "var(--muted)" }}>
-            The 5 native file and shell tools are already active. Add an upstream MCP server to route its tools through the unified <code className="font-mono text-xs">mcp</code> multiplexer.
+            The 6 native local tools are already active. Add an upstream MCP server to route its tools through the unified <code className="font-mono text-xs">mcp</code> multiplexer.
           </p>
           <button
             type="button"

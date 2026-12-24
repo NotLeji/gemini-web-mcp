@@ -64,10 +64,7 @@ export function isPortOpen(port: number, host = "127.0.0.1"): Promise<boolean> {
 
 async function probeDaemonPid(port: number, host = "127.0.0.1"): Promise<number | null> {
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 500);
-    const res = await fetch(`http://${host}:${port}/api/status`, { signal: controller.signal });
-    clearTimeout(timer);
+    const res = await fetch(`http://${host}:${port}/api/status`, { signal: AbortSignal.timeout(500) });
     if (!res.ok) return null;
     const data = (await res.json()) as { pid?: unknown };
     return typeof data.pid === "number" ? data.pid : null;

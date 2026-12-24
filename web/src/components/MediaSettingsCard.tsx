@@ -45,20 +45,10 @@ export function MediaSettingsCard({
         <h2 className="text-lg font-bold">Media &amp; Ephemeral Links</h2>
         <div className="flex items-center gap-2">
           <span
-            className="font-mono text-[11px] font-semibold uppercase px-2.5 py-1 rounded-full"
+            className="font-mono text-[11px] font-semibold uppercase px-2.5 py-1 rounded-[6px]"
             style={{
-              background:
-                deliveryMode === "url"
-                  ? "var(--surface-well)"
-                  : deliveryMode === "inline"
-                    ? "var(--signal-soft)"
-                    : "var(--warn-soft)",
-              color:
-                deliveryMode === "url"
-                  ? "var(--muted)"
-                  : deliveryMode === "inline"
-                    ? "var(--on-signal-soft)"
-                    : "var(--on-warn-soft)",
+              background: "var(--surface-well)",
+              color: "var(--muted)",
             }}
           >
             {deliveryMode}

@@ -36,10 +36,21 @@ const skillCache = new Map<
   { expiresAt: number; skills: Array<{ name: string; description: string; path: string }> }
 >();
 
-function capSection(text: string, maxChars: number): string {
+export function capSection(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   const suffix = "\n...[truncated]";
   return `${text.slice(0, Math.max(0, maxChars - suffix.length))}${suffix}`;
+}
+
+export function splitRulesAndSkills(rulesBlock: string, skillsBlock: string, maxChars: number): string[] {
+  if (rulesBlock && skillsBlock) {
+    const skillBudget = Math.min(skillsBlock.length, Math.max(240, Math.floor(maxChars * 0.45)));
+    const rulesBudget = Math.max(200, maxChars - skillBudget - 2);
+    return [capSection(rulesBlock, rulesBudget), capSection(skillsBlock, skillBudget)];
+  }
+  if (rulesBlock) return [capSection(rulesBlock, maxChars)];
+  if (skillsBlock) return [capSection(skillsBlock, maxChars)];
+  return [];
 }
 
 export function discoverSkills(skillDirs: string[]): Array<{ name: string; description: string; path: string }> {
@@ -82,17 +93,7 @@ export function buildInstructions(config: AppConfig, manager: UpstreamManager): 
       ? `## Available Skills\n${skills.map((s) => `- ${s.name}: ${s.path}`).join("\n")}`
       : "";
 
-  if (rulesText && skillsBlock) {
-    const budget = config.context.maxRulesChars;
-    const skillBudget = Math.min(skillsBlock.length, Math.max(240, Math.floor(budget * 0.45)));
-    const rulesBudget = Math.max(200, budget - skillBudget - 2);
-    sections.push(capSection(rulesText, rulesBudget));
-    sections.push(capSection(skillsBlock, skillBudget));
-  } else if (rulesText) {
-    sections.push(capSection(rulesText, config.context.maxRulesChars));
-  } else if (skillsBlock) {
-    sections.push(capSection(skillsBlock, config.context.maxRulesChars));
-  }
+  sections.push(...splitRulesAndSkills(rulesText, skillsBlock, config.context.maxRulesChars));
 
   const servers = manager.listServers();
   if (servers.length > 0) {
@@ -109,7 +110,7 @@ export function buildInstructions(config: AppConfig, manager: UpstreamManager): 
 
   if (config.media.deliveryMode === "url") {
     sections.push(
-      '## Media Delivery\nUse inspect_image for local images (or glovebox_screenshot via mcp for GUI screenshots). In url mode, image tools return text-only /media/:token URLs: run `curl -fsSL "<URL>" -o /tmp/gwmcp-img.<ext>` in sandbox execute_bash, then open it with sandbox view_file before describing pixels.',
+      '## Media Delivery\nUse inspect_image for local images (or glovebox_screenshot via mcp for GUI screenshots). In url mode, image tools return text-only /media/:token URLs: run `curl -fsSL "<URL>" -o /tmp/gwmcp-<id>.<ext>` in sandbox execute_bash, then open it with sandbox view_file before describing pixels. Never infer visual contents from metadata alone.',
     );
   }
 

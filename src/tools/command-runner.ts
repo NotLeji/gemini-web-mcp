@@ -30,8 +30,18 @@ interface ManagedTask extends RunningTaskSummary {
   donePromise: Promise<void>;
 }
 
-function sleepMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function raceWithTimeout(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export class CommandRunner {
@@ -131,7 +141,7 @@ export class CommandRunner {
       ? Math.max(50, Math.min(args.WaitMsBeforeAsync ?? 500, 5000))
       : opts.holdMs;
 
-    await Promise.race([donePromise, sleepMs(holdWindow)]);
+    await raceWithTimeout(donePromise, holdWindow);
     return this.formatTaskResult(task, opts.maxOutputBytes);
   }
 
@@ -160,7 +170,7 @@ export class CommandRunner {
 
     if (args.Action === "status") {
       if (task.status === "running") {
-        await Promise.race([task.donePromise, sleepMs(opts.holdMs)]);
+        await raceWithTimeout(task.donePromise, opts.holdMs);
       }
       return this.formatTaskResult(task, opts.maxOutputBytes);
     }
@@ -175,7 +185,7 @@ export class CommandRunner {
 
     if (args.Action === "kill") {
       this.killProcessGroup(task);
-      await Promise.race([task.donePromise, sleepMs(1000)]);
+      await raceWithTimeout(task.donePromise, 1000);
       return `Task ${task.taskId} CANCELED.`;
     }
 
@@ -211,7 +221,7 @@ export class CommandRunner {
     for (const task of running) {
       this.killProcessGroup(task);
     }
-    await Promise.race([Promise.all(running.map((t) => t.donePromise)), sleepMs(1500)]);
+    await raceWithTimeout(Promise.all(running.map((t) => t.donePromise)), 1500);
   }
 
   private pruneFinishedTasks(): void {

@@ -389,7 +389,10 @@ describe("MCP handler & instructions", () => {
       assert.equal(inspectPng.result.isError, undefined);
       const inspectText = inspectPng.result.content[0]?.text ?? "";
       assert.match(inspectText, /\[Image: sample\.png \|/);
-      assert.match(inspectText, /curl -fsSL "http:\/\/[^\s"]+\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+" -o \/tmp\/gwmcp-img\.[a-z0-9]+/);
+      assert.match(
+        inspectText,
+        /curl -fsSL "http:\/\/[^\s"]+\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+" -o \/tmp\/gwmcp-[A-Za-z0-9_-]{8}\.[a-z0-9]+/,
+      );
       assert.match(inspectText, /view_file/);
 
       // inspect_image rejects non-image text files
@@ -412,6 +415,16 @@ describe("MCP handler & instructions", () => {
         typeof (inlineRead.result.content[1] as { data?: string }).data === "string" &&
           ((inlineRead.result.content[1] as { data?: string }).data?.length ?? 0) > 0,
       );
+
+      // inspect_image still emits /media/ URL + curl/view_file even when global deliveryMode is "inline"
+      const inspectUnderInline = await callTool("inspect_image", { Path: imgFile });
+      assert.equal(inspectUnderInline.result.isError, undefined);
+      assert.equal(inspectUnderInline.result.content[0]?.type, "text");
+      assert.match(
+        inspectUnderInline.result.content[0]?.text ?? "",
+        /curl -fsSL "http:\/\/[^\s"]+\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+" -o \/tmp\/gwmcp-[A-Za-z0-9_-]{8}\.[a-z0-9]+/,
+      );
+      assert.match(inspectUnderInline.result.content[0]?.text ?? "", /view_file/);
 
       // End-to-end read_file on PNG under both mode returns URL text + image block
       configStore.save({

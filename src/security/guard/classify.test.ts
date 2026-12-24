@@ -205,5 +205,10 @@ describe("classifyCommand", () => {
       allowRules: [],
     };
     assert.equal(classifyCommand("/usr/bin/docker system prune -af", customDeny).allowed, false);
+
+    // Out-of-range \U unicode escape must fail closed as unparseable instead of throwing RangeError
+    const badUnicode = classifyCommand("echo $'\\Uffffffff'", ENFORCE);
+    assert.equal(badUnicode.allowed, false);
+    assert.equal(badUnicode.matchedRule, "unparseable-command");
   });
 });

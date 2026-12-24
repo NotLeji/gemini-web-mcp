@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isDirectLoopback } from "./auth-middleware.js";
+import { isDirectLoopback, SESSION_TTL_MS, signSessionCookie, verifySessionCookie } from "./auth-middleware.js";
 import { createApp } from "../server.js";
 
 describe("web auth middleware & Express server", () => {
@@ -11,6 +11,14 @@ describe("web auth middleware & Express server", () => {
     assert.equal(isDirectLoopback({ socket: { remoteAddress: "127.0.0.1" }, headers: {} }), true);
     assert.equal(isDirectLoopback({ socket: { remoteAddress: "127.0.0.1" }, headers: { "x-forwarded-for": "203.0.113.42" } }), false);
     assert.equal(isDirectLoopback({ socket: { remoteAddress: "127.0.0.1" }, headers: { "x-real-ip": "203.0.113.42" } }), false);
+
+    const token = "owner-secret-token-value-1234";
+    const now = Date.now();
+    const fresh = signSessionCookie(token, now);
+    const expired = signSessionCookie(token, now - SESSION_TTL_MS - 1000);
+    assert.equal(verifySessionCookie(fresh, token, now), true);
+    assert.equal(verifySessionCookie(expired, token, now), false);
+    assert.equal(verifySessionCookie("v1.not-a-timestamp.sig", token, now), false);
   });
 
   it("enforces Bearer + WWW-Authenticate on /mcp and cookie login on proxied /api/*", async () => {

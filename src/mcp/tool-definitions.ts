@@ -1,7 +1,7 @@
 import type { UpstreamManager } from "../aggregator/manager.js";
 import type { AppConfig } from "../config/schema.js";
 import type { ActivityEntry } from "../db/state-db.js";
-import { discoverSkills, readSafeTextFile } from "./instructions.js";
+import { capSection, discoverSkills, readSafeTextFile, splitRulesAndSkills } from "./instructions.js";
 import { sanitizeGeminiSchema } from "./schema-sanitizer.js";
 
 export interface ToolAnnotations {
@@ -16,15 +16,6 @@ export interface ExposedToolDefinition {
   description: string;
   inputSchema: unknown;
   annotations: ToolAnnotations;
-}
-
-function capChars(text: string, maxChars: number): string {
-  if (text.length <= maxChars) {
-    return text;
-  }
-  const suffix = "\n...[truncated]";
-  const keep = Math.max(0, maxChars - suffix.length);
-  return `${text.slice(0, keep)}${suffix}`;
 }
 
 const EDITS_SCHEMA_PROPERTY = {
@@ -231,21 +222,12 @@ function buildReadFileSuffix(config: AppConfig): string {
       ? `[Skills - read SKILL.md on demand]\n${skills.map((s) => `- ${s.name}: ${s.path}`).join("\n")}`
       : "";
 
-  if (rulesBlock && skillsBlock) {
-    const budget = config.context.maxRulesChars;
-    const skillBudget = Math.min(skillsBlock.length, Math.max(240, Math.floor(budget * 0.45)));
-    const rulesBudget = Math.max(200, budget - skillBudget - 2);
-    parts.push(`${capChars(rulesBlock, rulesBudget)}\n\n${capChars(skillsBlock, skillBudget)}`);
-  } else if (rulesBlock) {
-    parts.push(capChars(rulesBlock, config.context.maxRulesChars));
-  } else if (skillsBlock) {
-    parts.push(capChars(skillsBlock, config.context.maxRulesChars));
-  }
+  parts.push(...splitRulesAndSkills(rulesBlock, skillsBlock, config.context.maxRulesChars));
 
   const activeWork = readSafeTextFile(config.context.activeWorkFile);
   if (activeWork) {
     parts.push(
-      `[Active Work: ${config.context.activeWorkFile}]\n${capChars(activeWork, config.context.maxActiveWorkChars)}`,
+      `[Active Work: ${config.context.activeWorkFile}]\n${capSection(activeWork, config.context.maxActiveWorkChars)}`,
     );
   } else if (config.context.activeWorkFile.trim()) {
     parts.push(
@@ -267,7 +249,7 @@ function buildMcpSuffix(config: AppConfig, manager: UpstreamManager): string {
     (s) => `- ${s.id}${s.description ? `: ${s.description.replace(/\s+/g, " ").trim()}` : ""}`,
   );
   const block = `${header}\n[Upstream Servers]\n${serverLines.join("\n")}`;
-  return `\n\n${capChars(block, config.context.maxMcpChars)}`;
+  return `\n\n${capSection(block, config.context.maxMcpChars)}`;
 }
 
 export function formatRecentActions(recentActivity: ActivityEntry[], limit: number): string {

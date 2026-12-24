@@ -229,41 +229,29 @@ export async function materializeMediaBlocks(
         parts.push(`expires in ${ttlText}`);
       }
 
+      const header = `[${parts.join(" | ")}]`;
+      const imageBlock: ToolResultBlock | null =
+        deliveryMode === "inline" || deliveryMode === "both"
+          ? { type: "image", data: opt.buf.toString("base64"), mimeType: opt.mimeType }
+          : null;
+
       if (deliveryMode === "inline") {
-        result.push({
-          type: "text",
-          text: `[${parts.join(" | ")}]`,
-        });
-        result.push({
-          type: "image",
-          data: opt.buf.toString("base64"),
-          mimeType: opt.mimeType,
-        });
-        continue;
+        result.push({ type: "text", text: header });
+      } else {
+        const stored = store.put(opt.buf, opt.mimeType);
+        const url = `${normalizedBase}/media/${stored.token}.${stored.ext}`;
+        const alt = sanitizeAlt(label);
+        const tmpPath = `/tmp/gwmcp-${stored.token.slice(0, 8)}.${stored.ext}`;
+        const urlBlock = `${header}\nURL: ${url}\n![${alt}](${url})`;
+        const note =
+          deliveryMode === "url"
+            ? `\nNote: This /media/ URL is text-only. To see pixels, run in sandbox execute_bash:\ncurl -fsSL "${url}" -o ${tmpPath}\nThen open ${tmpPath} with sandbox view_file. Never infer visual contents from metadata alone.`
+            : "";
+        result.push({ type: "text", text: `${urlBlock}${note}` });
       }
-
-      const stored = store.put(opt.buf, opt.mimeType);
-      const url = `${normalizedBase}/media/${stored.token}.${stored.ext}`;
-      const alt = sanitizeAlt(label);
-
-      if (deliveryMode === "both") {
-        result.push({
-          type: "text",
-          text: `[${parts.join(" | ")}]\nURL: ${url}\n![${alt}](${url})`,
-        });
-        result.push({
-          type: "image",
-          data: opt.buf.toString("base64"),
-          mimeType: opt.mimeType,
-        });
-        continue;
+      if (imageBlock) {
+        result.push(imageBlock);
       }
-
-      const tmpPath = `/tmp/gwmcp-img.${stored.ext}`;
-      result.push({
-        type: "text",
-        text: `[${parts.join(" | ")}]\nURL: ${url}\n![${alt}](${url})\nNote: This /media/ URL is text-only. To see pixels, run in sandbox execute_bash:\ncurl -fsSL "${url}" -o ${tmpPath}\nThen open ${tmpPath} with sandbox view_file. Never infer visual contents from metadata alone.`,
-      });
       continue;
     }
 

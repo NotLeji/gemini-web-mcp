@@ -318,11 +318,13 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
             : toolName === "mcp"
               ? [upstreamServer, upstreamTool].filter(Boolean).join("/") || "media"
               : toolName;
+        const effectiveMedia =
+          toolName === "inspect_image" ? { ...latestConfig.media, deliveryMode: "url" as const } : latestConfig.media;
         const materializedBlocks = await materializeMediaBlocks(
           blocks,
           mediaStore,
           baseUrl,
-          latestConfig.media,
+          effectiveMedia,
           mediaLabel,
         );
         const finalBlocks = applyReadBudget(

@@ -312,7 +312,11 @@ class Parser {
             const maxDigits = esc === "u" ? 4 : 8;
             const m = new RegExp(`^[0-9A-Fa-f]{1,${maxDigits}}`).exec(this.src.slice(this.pos));
             if (m) {
-              out += String.fromCodePoint(Number.parseInt(m[0], 16));
+              const cp = Number.parseInt(m[0], 16);
+              if (cp > 0x10ffff) {
+                throw new Unparseable("invalid unicode escape");
+              }
+              out += String.fromCodePoint(cp);
               this.pos += m[0].length;
             } else {
               out += `\\${esc}`;

@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 import type { ConfigStore } from "../config/store.js";
 
 export const SESSION_COOKIE_NAME = "gwmcp_session";
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const LOOPBACK_ADDRS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const PROXY_HEADERS = [
   "x-forwarded-for",
@@ -56,10 +57,18 @@ export function signSessionCookie(ownerToken: string, issuedAt = Date.now()): st
   return `${payload}.${sig}`;
 }
 
-export function verifySessionCookie(cookieValue: string | undefined, ownerToken: string): boolean {
+export function verifySessionCookie(
+  cookieValue: string | undefined,
+  ownerToken: string,
+  now = Date.now(),
+): boolean {
   if (!cookieValue) return false;
   const parts = cookieValue.split(".");
   if (parts.length !== 3 || parts[0] !== "v1") return false;
+  const issuedAt = Number(parts[1]);
+  if (!Number.isFinite(issuedAt) || issuedAt > now + 60_000 || now - issuedAt > SESSION_TTL_MS) {
+    return false;
+  }
   const payload = `${parts[0]}.${parts[1]}`;
   const expected = createHmac("sha256", ownerToken).update(payload).digest("base64url");
   const a = Buffer.from(parts[2] ?? "", "utf8");
@@ -81,7 +90,13 @@ export function setSessionCookieHeader(req: Request, res: Response, ownerToken: 
   const isHttps =
     req.protocol === "https" ||
     (typeof protoHeader === "string" && protoHeader.split(",")[0]?.trim().toLowerCase() === "https");
-  const parts = [`${SESSION_COOKIE_NAME}=${encodeURIComponent(value)}`, "HttpOnly", "SameSite=Lax", "Path=/"];
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    "HttpOnly",
+    "SameSite=Lax",
+    "Path=/",
+    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+  ];
   if (isHttps) {
     parts.push("Secure");
   }

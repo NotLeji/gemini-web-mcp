@@ -29,6 +29,7 @@ export interface AppContext {
   commandRunner: CommandRunner;
   upstreamManager: UpstreamManager;
   mediaStore: MediaStore;
+  setPort: (port: number) => void;
   shutdown: () => Promise<void>;
 }
 
@@ -146,6 +147,9 @@ export function createApp(options: CreateAppOptions = {}): AppContext {
     commandRunner,
     upstreamManager,
     mediaStore,
+    setPort: (port: number) => {
+      activePort = port;
+    },
     shutdown,
   };
 }
@@ -168,6 +172,7 @@ export async function startServer(options: CreateAppOptions = {}): Promise<{
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
   const boundPort = (server.address() as AddressInfo).port;
+  ctx.setPort(boundPort);
 
   const handleSignal = () => {
     server.closeAllConnections();
