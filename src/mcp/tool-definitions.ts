@@ -197,6 +197,27 @@ export const EXPOSED_TOOL_DEFINITIONS: readonly ExposedToolDefinition[] = [
       openWorldHint: true,
     },
   },
+  {
+    name: "inspect_image",
+    description:
+      "Inspect a local image file from the user's machine so you can see its pixels in Gemini Web. Returns an optimized ephemeral /media/<token>.<ext> URL plus the exact sandbox download command. REQUIRED workflow after calling inspect_image (or any tool returning a /media/ image URL such as glovebox_screenshot): 1) Run the returned curl command in your sandbox execute_bash to save the image to /tmp/gwmcp-img.<ext>. 2) Open /tmp/gwmcp-img.<ext> with your sandbox view_file tool to inspect the pixels visually. Never guess image contents from metadata alone.",
+    inputSchema: sanitizeGeminiSchema({
+      type: "object",
+      properties: {
+        Path: {
+          type: "string",
+          description: "Absolute or relative path to a local image file (PNG, JPEG, GIF, WebP) on the user's machine.",
+        },
+      },
+      required: ["Path"],
+    }),
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
 ];
 
 function buildReadFileSuffix(config: AppConfig): string {

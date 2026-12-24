@@ -259,9 +259,10 @@ export async function materializeMediaBlocks(
         continue;
       }
 
+      const tmpPath = `/tmp/gwmcp-img.${stored.ext}`;
       result.push({
         type: "text",
-        text: `[${parts.join(" | ")}]\nURL: ${url}\n![${alt}](${url})\nNote: This /media/ URL is text-only; fetch and open it visually (e.g. view_file) to inspect pixels, never infer visual contents from metadata alone.`,
+        text: `[${parts.join(" | ")}]\nURL: ${url}\n![${alt}](${url})\nNote: This /media/ URL is text-only. To see pixels, run in sandbox execute_bash:\ncurl -fsSL "${url}" -o ${tmpPath}\nThen open ${tmpPath} with sandbox view_file. Never infer visual contents from metadata alone.`,
       });
       continue;
     }

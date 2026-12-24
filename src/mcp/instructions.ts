@@ -109,7 +109,7 @@ export function buildInstructions(config: AppConfig, manager: UpstreamManager): 
 
   if (config.media.deliveryMode === "url") {
     sections.push(
-      "## Media Delivery\nImage tool results return text-only /media/:token URLs in url mode. Fetch and view them visually (e.g. view_file) before describing pixels, or switch Media Delivery Mode to inline/both in Patch Desk Settings.",
+      '## Media Delivery\nUse inspect_image for local images (or glovebox_screenshot via mcp for GUI screenshots). In url mode, image tools return text-only /media/:token URLs: run `curl -fsSL "<URL>" -o /tmp/gwmcp-img.<ext>` in sandbox execute_bash, then open it with sandbox view_file before describing pixels.',
     );
   }
 

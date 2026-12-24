@@ -132,6 +132,8 @@ describe("media-store", () => {
     assert.match(text, /\[Image: shot\.png \|/);
     assert.match(text, /!\[shot\.png\]\(http:\/\/127\.0\.0\.1:7676\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+\)/);
     assert.match(text, /text-only/i);
+    assert.match(text, /curl -fsSL/);
+    assert.match(text, /view_file/);
 
     const fileName = text.match(/\/media\/([A-Za-z0-9_-]+\.[a-z0-9]+)/)?.[1];
     assert.ok(fileName, `expected /media/ file in:\n${text}`);

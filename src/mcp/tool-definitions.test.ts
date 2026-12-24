@@ -9,7 +9,7 @@ import type { ActivityEntry } from "../db/state-db.js";
 import { buildExposedToolDefinitions, formatRecentActions } from "./tool-definitions.js";
 
 describe("buildExposedToolDefinitions", () => {
-  it("returns 6 tools with proper MCP annotations and progressive-disclosure context", () => {
+  it("returns 7 tools with proper MCP annotations and progressive-disclosure context", () => {
     const dir = mkdtempSync(join(tmpdir(), "gwmcp-td-"));
     const rulesFile = join(dir, "GEMINI.md");
     const activeWorkFile = join(dir, "active-work.md");
@@ -78,7 +78,7 @@ describe("buildExposedToolDefinitions", () => {
     ];
 
     const tools = buildExposedToolDefinitions(cfg, manager);
-    assert.equal(tools.length, 6);
+    assert.equal(tools.length, 7);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     assert.deepEqual(byName.get("read_file")?.annotations, {
@@ -117,6 +117,14 @@ describe("buildExposedToolDefinitions", () => {
       idempotentHint: false,
       openWorldHint: true,
     });
+    assert.deepEqual(byName.get("inspect_image")?.annotations, {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    assert.match(byName.get("inspect_image")!.description, /curl/);
+    assert.match(byName.get("inspect_image")!.description, /view_file/);
 
     const readDesc = byName.get("read_file")!.description;
     assert.match(readDesc, /Core rule: always run tests/);

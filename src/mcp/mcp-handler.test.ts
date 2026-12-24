@@ -13,10 +13,10 @@ import { buildInstructions } from "./instructions.js";
 import { createMcpHandler, EXPOSED_TOOL_DEFINITIONS } from "./mcp-handler.js";
 
 describe("MCP handler & instructions", () => {
-  it("exposes exactly 6 fixed tools and handles stale Mcp-Session-Id seamlessly", async () => {
+  it("exposes exactly 7 fixed tools and handles stale Mcp-Session-Id seamlessly", async () => {
     assert.deepEqual(
       EXPOSED_TOOL_DEFINITIONS.map((t) => t.name),
-      ["read_file", "write_file", "edit_file", "run_command", "manage_task", "mcp"],
+      ["read_file", "write_file", "edit_file", "run_command", "manage_task", "mcp", "inspect_image"],
     );
 
     const dir = mkdtempSync(join(tmpdir(), "gwmcp-mcp-"));
@@ -383,6 +383,19 @@ describe("MCP handler & instructions", () => {
       assert.equal(fetched.status, 200);
       assert.equal(fetched.headers.get("x-content-type-options"), "nosniff");
       assert.ok((await fetched.arrayBuffer()).byteLength > 0);
+
+      // End-to-end inspect_image returns ephemeral URL + sandbox curl/view_file workflow on PNG
+      const inspectPng = await callTool("inspect_image", { Path: imgFile });
+      assert.equal(inspectPng.result.isError, undefined);
+      const inspectText = inspectPng.result.content[0]?.text ?? "";
+      assert.match(inspectText, /\[Image: sample\.png \|/);
+      assert.match(inspectText, /curl -fsSL "http:\/\/[^\s"]+\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+" -o \/tmp\/gwmcp-img\.[a-z0-9]+/);
+      assert.match(inspectText, /view_file/);
+
+      // inspect_image rejects non-image text files
+      const inspectTextFile = await callTool("inspect_image", { Path: editTarget });
+      assert.equal(inspectTextFile.result.isError, true);
+      assert.match(inspectTextFile.result.content[0]?.text ?? "", /not a supported image file/i);
 
       // End-to-end read_file on PNG under inline mode returns metadata text + image block
       configStore.save({

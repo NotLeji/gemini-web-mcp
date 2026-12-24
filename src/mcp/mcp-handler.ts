@@ -213,6 +213,22 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
           },
           () => deps.configStore.load().maxUpstreamOutputBytes,
         );
+      case "inspect_image": {
+        const filePath = String(rawArgs.Path ?? "");
+        const blocks = await readFileTool({ Path: filePath });
+        if (!blocks.some((b) => b.type === "image")) {
+          return {
+            blocks: [
+              {
+                type: "text",
+                text: `Error: "${filePath}" is not a supported image file (PNG, JPEG, GIF, WebP). Use read_file for text or non-image files.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+        return { blocks, isError: false };
+      }
       default:
         throw new Error(`Unknown tool: ${name}`);
     }
@@ -297,7 +313,7 @@ export function createMcpHandler(deps: McpHandlerDeps): McpHandlerController {
         const { blocks, isError } = await dispatchTool(sessionId, toolName, args, latestConfig);
         mediaStore.configure(latestConfig.media);
         const mediaLabel =
-          toolName === "read_file"
+          toolName === "read_file" || toolName === "inspect_image"
             ? basename(String(args.Path ?? "")) || "file"
             : toolName === "mcp"
               ? [upstreamServer, upstreamTool].filter(Boolean).join("/") || "media"
