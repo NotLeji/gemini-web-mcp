@@ -23,6 +23,7 @@ const FIXED_JACKS: FixedJack[] = [
   { id: "edit_file", label: "edit_file", summary: "Targeted string replacement edits", kind: "native" },
   { id: "run_command", label: "run_command", summary: "PTY shell runner with smart hold fallback", kind: "native" },
   { id: "manage_task", label: "manage_task", summary: "Poll, signal, or terminate background tasks", kind: "native" },
+  { id: "inspect_image", label: "inspect_image", summary: "Inspect local images with sandbox curl + view_file workflow", kind: "native" },
   { id: "mcp", label: "mcp", summary: "Unified router across all configured upstreams", kind: "router" },
 ];
 
@@ -94,7 +95,7 @@ export function SignalPatchBay({ status, servers, onNavigate }: SignalPatchBayPr
           : `${activeJack.label} / ${activeJack.summary}`
       : "Select any jack to inspect live routing state";
 
-  const mcpJackY = 5 * ROW_PITCH + ROW_CENTER;
+  const mcpJackY = FIXED_JACKS.findIndex((j) => j.id === "mcp") * ROW_PITCH + ROW_CENTER;
 
   return (
     <section
@@ -128,7 +129,7 @@ export function SignalPatchBay({ status, servers, onNavigate }: SignalPatchBayPr
       <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] gap-3 sm:gap-0 items-stretch">
         <div>
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="type-bus-label whitespace-nowrap">Fixed 6-Tool Surface</span>
+            <span className="type-bus-label whitespace-nowrap">Fixed {FIXED_JACKS.length}-Tool Surface</span>
             <span className="font-mono text-[11px] whitespace-nowrap shrink-0" style={{ color: "var(--muted)" }}>
               Select jack
             </span>
