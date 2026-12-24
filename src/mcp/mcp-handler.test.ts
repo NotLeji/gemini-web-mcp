@@ -29,6 +29,21 @@ describe("MCP handler & instructions", () => {
     const manager = new UpstreamManager({});
 
     assert.match(buildInstructions(configStore.load(), manager), /Always reply in English/);
+    assert.match(buildInstructions(configStore.load(), manager), /Media Delivery[\s\S]*text-only/);
+    assert.equal(
+      buildInstructions(
+        { ...configStore.load(), media: { ...configStore.load().media, deliveryMode: "inline" } },
+        manager,
+      ).includes("Media Delivery"),
+      false,
+    );
+    assert.equal(
+      buildInstructions(
+        { ...configStore.load(), media: { ...configStore.load().media, deliveryMode: "both" } },
+        manager,
+      ).includes("Media Delivery"),
+      false,
+    );
 
     const mcp = createMcpHandler({ configStore, db, commandRunner: runner, upstreamManager: manager });
     const app = express();
@@ -368,6 +383,36 @@ describe("MCP handler & instructions", () => {
       assert.equal(fetched.status, 200);
       assert.equal(fetched.headers.get("x-content-type-options"), "nosniff");
       assert.ok((await fetched.arrayBuffer()).byteLength > 0);
+
+      // End-to-end read_file on PNG under inline mode returns metadata text + image block
+      configStore.save({
+        ...configStore.load(),
+        media: { ...configStore.load().media, deliveryMode: "inline" },
+      });
+      const inlineRead = await callTool("read_file", { Path: imgFile });
+      assert.equal(inlineRead.result.isError, undefined);
+      assert.equal(inlineRead.result.content[0]?.type, "text");
+      assert.match(inlineRead.result.content[0]?.text ?? "", /\[Image: sample\.png \|/);
+      assert.equal((inlineRead.result.content[0]?.text ?? "").includes("URL:"), false);
+      assert.equal(inlineRead.result.content[1]?.type, "image");
+      assert.ok(
+        typeof (inlineRead.result.content[1] as { data?: string }).data === "string" &&
+          ((inlineRead.result.content[1] as { data?: string }).data?.length ?? 0) > 0,
+      );
+
+      // End-to-end read_file on PNG under both mode returns URL text + image block
+      configStore.save({
+        ...configStore.load(),
+        media: { ...configStore.load().media, deliveryMode: "both" },
+      });
+      const bothRead = await callTool("read_file", { Path: imgFile });
+      assert.equal(bothRead.result.isError, undefined);
+      assert.equal(bothRead.result.content[0]?.type, "text");
+      assert.match(
+        bothRead.result.content[0]?.text ?? "",
+        /URL: http:\/\/[^\s]+\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+/,
+      );
+      assert.equal(bothRead.result.content[1]?.type, "image");
     } finally {
       server.close();
       await runner.shutdownAll();

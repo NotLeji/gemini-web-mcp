@@ -64,6 +64,7 @@ describe("web auth middleware & Express server", () => {
       assert.equal((settingsJson.commandGuard as Record<string, unknown>)?.mode, "enforce");
       assert.equal((settingsJson.context as Record<string, unknown>)?.injectInDescriptions, true);
       assert.equal((settingsJson.context as Record<string, unknown>)?.allowLegacyEditFallback, false);
+      assert.equal((settingsJson.media as Record<string, unknown>)?.deliveryMode, "url");
       assert.equal((settingsJson.media as Record<string, unknown>)?.maxWidth, 1280);
       assert.equal((settingsJson.media as Record<string, unknown>)?.jpegQuality, 72);
       assert.equal((settingsJson.media as Record<string, unknown>)?.ttlMs, 600_000);
@@ -87,6 +88,7 @@ describe("web auth middleware & Express server", () => {
             readBudgetHardChars: 160_000,
           },
           media: {
+            deliveryMode: "both",
             maxWidth: 960,
             jpegQuality: 65,
             ttlMs: 300_000,
@@ -108,6 +110,7 @@ describe("web auth middleware & Express server", () => {
       assert.equal((reloadedJson.context as Record<string, unknown>)?.injectInDescriptions, false);
       assert.equal((reloadedJson.context as Record<string, unknown>)?.allowLegacyEditFallback, true);
       assert.deepEqual(reloadedJson.media, {
+        deliveryMode: "both",
         maxWidth: 960,
         jpegQuality: 65,
         ttlMs: 300_000,

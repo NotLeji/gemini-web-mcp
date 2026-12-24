@@ -124,13 +124,14 @@ describe("media-store", () => {
       [{ type: "image", data: makePngHeader(640, 480).toString("base64"), mimeType: "image/png" }],
       store,
       "http://127.0.0.1:7676",
-      { maxWidth: 1280, jpegQuality: 72, ttlMs: 60_000, maxItems: 8, maxTotalBytes: 1_048_576 },
+      { deliveryMode: "url", maxWidth: 1280, jpegQuality: 72, ttlMs: 60_000, maxItems: 8, maxTotalBytes: 1_048_576 },
       "shot.png",
     );
     assert.equal(blocks[0]?.type, "text");
     const text = (blocks[0] as { type: "text"; text: string }).text;
     assert.match(text, /\[Image: shot\.png \|/);
     assert.match(text, /!\[shot\.png\]\(http:\/\/127\.0\.0\.1:7676\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+\)/);
+    assert.match(text, /text-only/i);
 
     const fileName = text.match(/\/media\/([A-Za-z0-9_-]+\.[a-z0-9]+)/)?.[1];
     assert.ok(fileName, `expected /media/ file in:\n${text}`);
@@ -155,5 +156,45 @@ describe("media-store", () => {
       server.closeAllConnections();
       server.close();
     }
+  });
+
+  it("supports inline and both delivery modes for image blocks", async () => {
+    const store = new MediaStore({ ttlMs: 60_000, maxItems: 8, maxTotalBytes: 1_048_576 });
+    const imgBlock = { type: "image" as const, data: makePngHeader(640, 480).toString("base64"), mimeType: "image/png" };
+
+    const inlineBlocks = await materializeMediaBlocks(
+      [imgBlock],
+      store,
+      "http://127.0.0.1:7676",
+      { deliveryMode: "inline", maxWidth: 1280, jpegQuality: 72, ttlMs: 60_000, maxItems: 8, maxTotalBytes: 1_048_576 },
+      "inline.png",
+    );
+    assert.equal(inlineBlocks.length, 2);
+    assert.equal(inlineBlocks[0]?.type, "text");
+    assert.equal(inlineBlocks[1]?.type, "image");
+    const inlineText = (inlineBlocks[0] as { type: "text"; text: string }).text;
+    assert.match(inlineText, /\[Image: inline\.png \|/);
+    assert.equal(inlineText.includes("URL:"), false);
+    assert.equal(inlineText.includes("expires in"), false);
+    const inlineImg = inlineBlocks[1] as { type: "image"; data: string; mimeType: string };
+    assert.ok(inlineImg.data.length > 0);
+    assert.ok(inlineImg.mimeType.startsWith("image/"));
+    assert.equal(store.size(), 0, "inline mode must not populate MediaStore");
+
+    const bothBlocks = await materializeMediaBlocks(
+      [imgBlock],
+      store,
+      "http://127.0.0.1:7676",
+      { deliveryMode: "both", maxWidth: 1280, jpegQuality: 72, ttlMs: 60_000, maxItems: 8, maxTotalBytes: 1_048_576 },
+      "both.png",
+    );
+    assert.equal(bothBlocks.length, 2);
+    assert.equal(bothBlocks[0]?.type, "text");
+    assert.equal(bothBlocks[1]?.type, "image");
+    const bothText = (bothBlocks[0] as { type: "text"; text: string }).text;
+    assert.match(bothText, /URL: http:\/\/127\.0\.0\.1:7676\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+/);
+    assert.match(bothText, /!\[both\.png\]\(http:\/\/127\.0\.0\.1:7676\/media\/[A-Za-z0-9_-]+\.[a-z0-9]+\)/);
+    assert.equal(/text-only/i.test(bothText), false, "both mode should not include text-only warning");
+    assert.equal(store.size(), 1, "both mode must store media for ephemeral URL");
   });
 });

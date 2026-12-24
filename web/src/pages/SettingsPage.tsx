@@ -110,6 +110,7 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
           readBudgetHardChars: parseIntField(hardBudgetText, settings.context.readBudgetHardChars, 20_000, 2_000_000),
         },
         media: {
+          deliveryMode: settings.media.deliveryMode,
           maxWidth: parseIntField(mediaMaxWidthText, settings.media.maxWidth, 128, 4096),
           jpegQuality: parseIntField(mediaQualityText, settings.media.jpegQuality, 20, 95),
           ttlMs: parseIntField(mediaTtlSecText, Math.round(settings.media.ttlMs / 1000), 30, 3600) * 1000,
@@ -307,11 +308,15 @@ export function SettingsPage({ onUnauthorized }: SettingsPageProps) {
               />
 
               <MediaSettingsCard
+                deliveryMode={settings.media.deliveryMode}
                 maxWidthText={mediaMaxWidthText}
                 qualityText={mediaQualityText}
                 ttlSecText={mediaTtlSecText}
                 maxItemsText={mediaMaxItemsText}
                 maxMbText={mediaMaxMbText}
+                onDeliveryModeChange={(deliveryMode) =>
+                  setSettings({ ...settings, media: { ...settings.media, deliveryMode } })
+                }
                 onMaxWidthChange={setMediaMaxWidthText}
                 onQualityChange={setMediaQualityText}
                 onTtlSecChange={setMediaTtlSecText}

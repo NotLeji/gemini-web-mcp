@@ -107,5 +107,11 @@ export function buildInstructions(config: AppConfig, manager: UpstreamManager): 
     );
   }
 
+  if (config.media.deliveryMode === "url") {
+    sections.push(
+      "## Media Delivery\nImage tool results return text-only /media/:token URLs in url mode. Fetch and view them visually (e.g. view_file) before describing pixels, or switch Media Delivery Mode to inline/both in Patch Desk Settings.",
+    );
+  }
+
   return sections.join("\n\n");
 }

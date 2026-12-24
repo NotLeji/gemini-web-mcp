@@ -86,7 +86,7 @@ export const EXPOSED_TOOL_DEFINITIONS: readonly ExposedToolDefinition[] = [
   {
     name: "read_file",
     description:
-      "Read UTF-8 text files formatted as LINE#HASH|content anchors for edit_file (paginated up to 800 lines / 46080 bytes) or binary media files (PNG, JPEG, GIF, WebP, PDF, MP3, WAV, MP4) returned as compact metadata plus a short-TTL ephemeral URL (large images auto-downscaled and compressed).",
+      "Read UTF-8 text files formatted as LINE#HASH|content anchors for edit_file (paginated up to 800 lines / 46080 bytes) or binary media files (PNG, JPEG, GIF, WebP, PDF, MP3, WAV, MP4) returned as optimized inline image content and/or a short-TTL ephemeral URL.",
     inputSchema: sanitizeGeminiSchema({
       type: "object",
       properties: {

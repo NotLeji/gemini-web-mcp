@@ -79,6 +79,7 @@ export interface ContextSettings {
 }
 
 export interface MediaSettings {
+  deliveryMode: "url" | "inline" | "both";
   maxWidth: number;
   jpegQuality: number;
   ttlMs: number;

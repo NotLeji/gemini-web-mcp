@@ -6,11 +6,11 @@
 ## Architecture & Data Flow
 One Express 5 HTTP server (`src/server.ts`) serves OAuth 2.1, stateless Streamable HTTP `/mcp`, ephemeral capability route `GET /media/:file`, REST/SSE `/api/*`, and the pre-built SPA at `/web/`. See `docs/architecture.md` for Mermaid diagrams.
 
-- `src/config/`: Zod-validated config loader/atomic saver (`~/.gemini-web-mcp/config.json`) covering upstreams, `commandGuard`, `context` (description injection, read budget, `allowLegacyEditFallback`), and `media` (max width, JPEG quality, TTL, cache caps), plus `0600` Owner Password store (`~/.gemini-web-mcp/auth.json`).
+- `src/config/`: Zod-validated config loader/atomic saver (`~/.gemini-web-mcp/config.json`) covering upstreams, `commandGuard`, `context` (description injection, read budget, `allowLegacyEditFallback`), and `media` (delivery mode `url`/`inline`/`both`, max width, JPEG quality, TTL, cache caps), plus `0600` Owner Password store (`~/.gemini-web-mcp/auth.json`).
 - `src/db/`: Built-in `node:sqlite` (`DatabaseSync`, WAL mode) store (`~/.gemini-web-mcp/state.db`) for SHA-256 hashed OAuth clients/codes/tokens and bounded `activity_log` (last 500 calls).
 - `src/oauth/`: OAuth 2.1 + PKCE `S256` + Dynamic Client Registration (RFC 9728 / RFC 8414 / RFC 7591), Owner Password `/oauth/approve` page, 30-day access/refresh tokens, and 300s concurrent refresh-token rotation grace (`COALESCE(rotated_at, ?)`).
 - `src/mcp/`: Stateless `StreamableHTTPServerTransport` `/mcp` handler (`mcp-handler.ts`: `POST /mcp`, `DELETE /mcp`, and `GET /mcp` SSE keep-alive stream), 6 sanitized tool schemas (`tool-definitions.ts`, switching `edit_file` schema on `allowLegacyEditFallback`), recursive `sanitizeGeminiSchema()` (`schema-sanitizer.ts`), rolling soft/hard read budget (`read-budget.ts`), and cached `GEMINI.md` / `SKILL.md` + upstream summary builder (`instructions.ts`).
-- `src/media/`: Pure-`Buffer` image dimension parser and stdin/stdout `magick`/`ffmpeg` pipe optimizer (`image-optimizer.ts`), plus bounded in-memory TTL `MediaStore`, `GET /media/:file` capability route, and `materializeMediaBlocks()` (`media-store.ts`) converting `image`/`resource` MCP blocks into compact text + Markdown URLs.
+- `src/media/`: Pure-`Buffer` image dimension parser and stdin/stdout `magick`/`ffmpeg` pipe optimizer (`image-optimizer.ts`), plus bounded in-memory TTL `MediaStore`, `GET /media/:file` capability route, and `materializeMediaBlocks()` (`media-store.ts`) converting `image`/`resource` MCP blocks into ephemeral URLs (with text-only hint), inline MCP `ImageContent`, or both.
 - `src/security/`: Environment secret/tunnel stripping and safe git config injection (`env.ts`), plus shell command guard (`guard/parse.ts`, `guard/rules.ts`, `guard/classify.ts` with `enforce`/`audit`/`off` modes).
 - `src/tools/`: Native `agy` file tools (`file-tools.ts` + `hashline.ts`: `LINE#HASH|content` paginated reads, multimodal binary sniffing, atomic bottom-up hashline `edit_file` with opt-in legacy `Target`/`Replacement` fallback and CRLF preservation), UTF-8 middle truncation (`truncate.ts`), detached PTY command runner (`command-runner.ts` + `pty-helpers.ts`: 45s smart hold, process-group `SIGKILL`, stdin `EPIPE` guard), and unified `mcp` router (`mcp-router.ts`).
 - `src/aggregator/`: Lazy-connected `stdio` and Streamable `http` upstream MCP client manager (`manager.ts`) with stderr ring-buffer draining, fast transport error rejection, 45s call timeouts, `isError` propagation, and zero-reconnect hot reload.
@@ -31,7 +31,7 @@ One Express 5 HTTP server (`src/server.ts`) serves OAuth 2.1, stateless Streamab
 pnpm install          # Install server dependencies
 pnpm --dir web install # Install Web UI dependencies
 pnpm typecheck        # Type-check server and web TypeScript projects
-pnpm test             # Run all 53 Node built-in tests across 17 suites via tsx
+pnpm test             # Run all 54 Node built-in tests across 17 suites via tsx
 pnpm build            # Clean and build server (dist/) and Web UI (dist/web/)
 pnpm dev:server       # Run server in foreground watch mode
 pnpm dev:web          # Run Vite dev server proxying /api, /mcp, /oauth

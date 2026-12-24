@@ -199,14 +199,13 @@ export async function materializeMediaBlocks(
     }
 
     if (block.type === "image") {
+      const deliveryMode = mediaConfig.deliveryMode ?? "url";
       const rawBuf = Buffer.from(block.data, "base64");
       const origDims = readImageDimensions(rawBuf, block.mimeType);
       const opt = await optimizeImage(rawBuf, block.mimeType, {
         maxWidth: mediaConfig.maxWidth,
         jpegQuality: mediaConfig.jpegQuality,
       });
-      const stored = store.put(opt.buf, opt.mimeType);
-      const url = `${normalizedBase}/media/${stored.token}.${stored.ext}`;
 
       const parts: string[] = [`Image: ${label}`];
       if (origDims && opt.width && opt.height) {
@@ -226,12 +225,43 @@ export async function materializeMediaBlocks(
           ? `${formatBytes(opt.buf.length)} (was ${formatBytes(rawBuf.length)})`
           : formatBytes(opt.buf.length),
       );
-      parts.push(`expires in ${ttlText}`);
+      if (deliveryMode !== "inline") {
+        parts.push(`expires in ${ttlText}`);
+      }
 
+      if (deliveryMode === "inline") {
+        result.push({
+          type: "text",
+          text: `[${parts.join(" | ")}]`,
+        });
+        result.push({
+          type: "image",
+          data: opt.buf.toString("base64"),
+          mimeType: opt.mimeType,
+        });
+        continue;
+      }
+
+      const stored = store.put(opt.buf, opt.mimeType);
+      const url = `${normalizedBase}/media/${stored.token}.${stored.ext}`;
       const alt = sanitizeAlt(label);
+
+      if (deliveryMode === "both") {
+        result.push({
+          type: "text",
+          text: `[${parts.join(" | ")}]\nURL: ${url}\n![${alt}](${url})`,
+        });
+        result.push({
+          type: "image",
+          data: opt.buf.toString("base64"),
+          mimeType: opt.mimeType,
+        });
+        continue;
+      }
+
       result.push({
         type: "text",
-        text: `[${parts.join(" | ")}]\nURL: ${url}\n![${alt}](${url})`,
+        text: `[${parts.join(" | ")}]\nURL: ${url}\n![${alt}](${url})\nNote: This /media/ URL is text-only; fetch and open it visually (e.g. view_file) to inspect pixels, never infer visual contents from metadata alone.`,
       });
       continue;
     }

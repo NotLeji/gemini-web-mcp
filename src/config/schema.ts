@@ -58,7 +58,11 @@ export const ContextConfigSchema = z.object({
 
 export type ContextConfig = z.infer<typeof ContextConfigSchema>;
 
+export const MediaDeliveryModeSchema = z.enum(["url", "inline", "both"]);
+export type MediaDeliveryMode = z.infer<typeof MediaDeliveryModeSchema>;
+
 export const MediaConfigSchema = z.object({
+  deliveryMode: MediaDeliveryModeSchema.default("url"),
   maxWidth: z.number().int().min(128).max(4096).default(1280),
   jpegQuality: z.number().int().min(20).max(95).default(72),
   ttlMs: z.number().int().min(30_000).max(3_600_000).default(600_000),
